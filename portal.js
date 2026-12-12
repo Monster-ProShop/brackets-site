@@ -74,7 +74,7 @@ import { competitionInviteUrl,parseCompetitionInviteDetails } from './competitio
       }
     }
     const result = await fetch(cfg.apiUrl + path, {
-      method,
+      method, cache:'no-store',
       headers: {'content-type':'application/json',...(token ? {authorization:'Bearer '+token} : {})},
       ...(body === undefined ? {} : {body:JSON.stringify(body)})
     });
@@ -683,7 +683,8 @@ $('addCompetitionShortcut').textContent =
       if(!account?.id||account.id!==user.id||
         String(account.email||'').toLowerCase()!==String(user.email||'').toLowerCase()){
         sessionToken=null;sessionStorage.removeItem(authKey);
-        try{await client?.auth.signOut();}catch{}
+        user=null;role='user';admin=false;superAdmin=false;
+        show('portalAuth');updateAuthButton();
         throw new Error('Account session mismatch. Sign in again to verify your access.');
       }
       role=account.role||'user';
@@ -2184,10 +2185,18 @@ $('addCompetitionShortcut').textContent =
       notice(resetError?'This password reset link is invalid or has expired. Request a new link.':'Choose a new password to finish resetting your account.');
       localize();return;
     }
-    const {data,error} = await client.auth.getSession(),saved=savedAuth();
+    const saved=savedAuth();
+    // The sign-in cookie is shared across tabs. Keep the explicitly signed-in
+    // account and its bearer together when this tab already has a session.
+    if (saved?.user?.id && saved.token) {
+      sessionToken=saved.token;
+      await identify(saved.user);
+      return;
+    }
+    const {data,error} = await client.auth.getSession();
     if (error) throw error;
-    user=data?.user||saved?.user||null;sessionToken=data?.session?.token||sessionToken||saved?.token||null;
-    await identify(user);
+    sessionToken=data?.session?.token||null;
+    await identify(data?.user||null);
   }
   boot().catch(error => {
     // Session restoration can fail before an API request is made. Always recover

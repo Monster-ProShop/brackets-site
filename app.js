@@ -1139,6 +1139,14 @@ function validBackup(packageData) {
   return [...data.brackets.hdcp,...data.brackets.scratch].every(bracket=>Array.isArray(bracket)&&bracket.length===8&&bracket.every(id=>id===null||ids.has(id)))&&
     data.pairs.every(pair=>Array.isArray(pair)&&pair.length===2&&pair[0]!==pair[1]&&pair.every(id=>ids.has(id)));
 }
+function downloadBracketImage(svg, filename) {
+  const file=new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml;charset=utf-8'});
+  const link=document.createElement('a');
+  link.href=URL.createObjectURL(file);
+  link.download=filename;
+  link.click();
+  setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+}
 async function downloadBackup(forceDownload=false) {
   const json=JSON.stringify(backupPackage(state),null,2),name='monster-bowling-backup-'+new Date().toISOString().slice(0,10)+'.json';
   if(window.showSaveFilePicker&&!forceDownload) {
@@ -1372,10 +1380,7 @@ function setup() {
   document.getElementById('brackets').addEventListener('click',e=>{
     const button=e.target.closest('[data-download]');if(!button)return;
     const svg=button.closest('.bracket').querySelector('svg');
-    const file=new Blob([new XMLSerializer().serializeToString(svg)],{type:'image/svg+xml;charset=utf-8'});
-    const link=document.createElement('a');link.href=URL.createObjectURL(file);
-    link.download='monster-bowling-'+button.dataset.download.replace(':','-')+'.svg';link.click();
-    setTimeout(()=>URL.revokeObjectURL(link.href),1000);
+    downloadBracketImage(svg,'monster-bowling-'+button.dataset.download.replace(':','-')+'.svg');
   });
   document.getElementById('scoreRows').addEventListener('change',e=>{
     const id=e.target.dataset.score;if(!id||state.scoresLocked)return;const b=state.bowlers.find(x=>x.id===id);if(!b)return;
@@ -1455,7 +1460,7 @@ if(typeof window!=='undefined') window.BowlingApp={
   setSessionId(value){state._sessionId=value;delete state._startNewSession;delete state._replaceBracketDraw;},
   setServerRevision(value){state._serverUpdatedAt=value;},
   exportBackup:downloadBackup,
-  bracketGraphic,
+  bracketGraphic,downloadBracketImage,
   snapshot(data=state){
     const report=reportSummary(data),awards=calculate(data).awards;
     const names=Object.fromEntries(data.bowlers.map(b=>[b.id,b.name]));

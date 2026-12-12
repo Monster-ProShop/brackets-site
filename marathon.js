@@ -22,6 +22,7 @@
       root.onsubmit=null;
       root.onclick=null;
       root.innerHTML=`<section class="card"><h2>${tr('Current Marathon session','Sesión actual del Maratón')}</h2>
+        <h3>${tr('Your bowler and notifications','Tu jugador y notificaciones')}</h3>
         <p>${tr('Select your roster name and request a link. Once approved, your personal results will appear here.',
                  'Selecciona tu nombre y solicita la vinculación. Tras la aprobación, tus resultados aparecerán aquí.')}</p>
         ${available.length ? `<form class="form-grid" data-link-request>
@@ -35,7 +36,11 @@
           <th>${tr('Second place','Segundo lugar')}</th></tr></thead><tbody>
           ${blocks.map((block,index)=>`<tr><th scope="row">${block}</th><td>${blockStart(index)+1}–${blockStart(index)+3}</td>
             <td>${bracketCounts[block]}</td><td>${money(block,'buyIn')}</td><td>${money(block,'first')}</td><td>${money(block,'second')}</td></tr>`).join('')}
-        </tbody></table></div></section>`;
+        </tbody></table></div></section>
+        <section class="card"><h2>${tr('Your balance','Tu saldo')}</h2>
+          <p>${tr('Your balance and results appear here after your bowler account is linked.',
+                   'Tu saldo y tus resultados aparecen aquí después de vincular tu cuenta de jugador.')}</p>
+        </section>`;
       root.onsubmit=async event=>{
         event.preventDefault();
         if (!event.target.hasAttribute('data-link-request')||root.inert) return;
@@ -146,7 +151,14 @@
           <p>${awards.map(field => `${labels[field]} · ${pricing[field] === null ? '—' : money(pricing[field])}`).join(' | ')}</p>
           ${canManage ? `<button type="button" data-draw="${block}">${data.draws[block].length ?
             tr('Regenerate brackets','Volver a generar brackets') : tr('Generate brackets','Generar brackets')}</button>` : ''}
-          ${data.draws[block].map((ids, i) => `<div class="bracket-card">${app.bracketGraphic(ids,'hdcp',bowlers,data.bracketNumbers?.[block]?.[i] ?? i,blockStart(index) + 1)}</div>`).join('') ||
+          ${data.draws[block].map((ids, i) => {
+            const number=data.bracketNumbers?.[block]?.[i] ?? i;
+            return `<div class="bracket bracket-card"><div class="bracket-head">
+              <strong>${blockName(block)} · #${number+1}</strong>
+              ${canManage ? `<button type="button" class="secondary no-print" data-image="${block}-${number+1}">
+                ${tr('Download SVG image','Descargar imagen SVG')}</button>` : ''}
+              </div><div class="bracket-scroll">${app.bracketGraphic(ids,'hdcp',bowlers,number,blockStart(index)+1)}</div></div>`;
+          }).join('') ||
             `<p>${tr('No brackets drawn.','No se han generado brackets.')}</p>`}</section>`;
       }).join('');
     }
@@ -199,6 +211,7 @@
     function results() {
       const player=data.bowlers.find(bowler=>bowler.id===saved.bowlerId);
       const personal=report?.people[0];
+      const bracketCount=blocks.reduce((sum,block)=>sum+data.draws[block].length,0);
       const matchups=blocks.map((block,index)=>{
         if (!data.draws[block].length) return '';
         const bowlers=data.bowlers.map(bowler=>({...bowler,scores:Object.fromEntries(
@@ -218,9 +231,19 @@
         <div class="actions"><button type="button" data-show-balance>${tr('Show my balance','Mostrar mi saldo')}</button>
           <button type="button" class="secondary" data-notify>${tr('Enable notifications','Activar notificaciones')}</button></div>
         <p role="status" data-notify-status></p></section>
+        <section class="card"><h2>${tr('My bracket summary','Resumen de mis brackets')}</h2>
+          <div class="summary-grid">
+            <div class="summary-metric"><span>${tr('Brackets assigned','Brackets asignados')}</span><strong>${bracketCount}</strong></div>
+            <div class="summary-metric"><span>${tr('Payouts so far','Premios hasta ahora')}</span><strong>${personal ? money(personal.won) : '—'}</strong></div>
+          </div>
+          <p>${blocks.map(block=>`${blockName(block)} · ${data.draws[block].length}`).join(' | ')}</p>
+        </section>
         <section class="card" data-balance tabindex="-1"><h2>${tr('Your balance','Tu saldo')} — ${esc(player.name)}</h2>
           <p>${tr('Entry charges','Inscripciones')} · ${personal?.unpriced || !personal ? '—' : money(personal.due)} |
-            ${tr('Total won','Total ganado')} · ${personal ? money(personal.won) : '—'}</p></section>
+            ${tr('Total won','Total ganado')} · ${personal ? money(personal.won) : '—'}</p>
+          ${personal&&!personal.unpriced ? `<p><strong>${tr('Winnings less entry charges','Premios menos inscripciones')} ·
+            ${money(personal.won-personal.due)}</strong></p>` : ''}
+        </section>
         <section class="card"><h2>${tr('Matchups','Enfrentamientos')}</h2>
           ${matchups ? `<ul class="matchup-list">${matchups}</ul>` : `<p>${tr('Matchups will appear when brackets are drawn.','Los enfrentamientos aparecerán cuando se generen los brackets.')}</p>`}</section>
         <section class="card"><h2>${tr('Scores with handicap','Puntuaciones con hándicap')}</h2>
@@ -352,8 +375,13 @@
     };
 
     root.onclick = async event => {
-      const button = event.target.closest('button[data-save],button[data-draw],button[data-marathon-tab],button[data-show-balance],button[data-notify]');
+      const button = event.target.closest('button[data-save],button[data-draw],button[data-marathon-tab],button[data-show-balance],button[data-notify],button[data-image]');
       if (!button || root.inert) return;
+      if (button.dataset.image) {
+        if (canManage) app.downloadBracketImage(button.closest('.bracket').querySelector('svg'),
+          'marathon-block-'+button.dataset.image+'.svg');
+        return;
+      }
       if (button.dataset.showBalance!==undefined) {
         root.querySelector('[data-balance]').focus();
         return;
