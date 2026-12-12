@@ -360,10 +360,10 @@ $('addCompetitionShortcut').textContent =
       :'<p class="hint">'+esc(empty)+'</p>');
     target.innerHTML='<h3>Actual bowling performance · '+total+' scored games linked</h3>'
       +table('Bowling ball',summary.balls||[],'Enter the bowling ball used for each scored game.')
-      +table('Lane pair',summary.lanePairs||[],'No lane pairs yet.')
+      +table('Lane or lane pair',summary.lanePairs||[],'No lanes recorded yet.')
       +table('Game number',summary.gameNumbers||[],'No scored games yet.')
       +table('Bowling ball by game',summary.ballByGame||[],'Record ball selections for scored games to compare by game number.')
-      +table('Bowling ball by lane pair',summary.ballByLane||[],'Record ball selections for scored games to compare by lane pair.')
+      +table('Bowling ball by lane',summary.ballByLane||[],'Record ball selections for scored games to compare by lane.')
       +'<p class="hint">All averages are scratch scores from verified saved league or tournament games, not manually entered scores. Small samples may not represent typical performance.</p>';
   }
   function renderPerformanceSessions(){
@@ -443,6 +443,7 @@ $('addCompetitionShortcut').textContent =
   }
   async function openRosterManager(competitionId){rosterCompetition=competitions.find(c=>c.id===competitionId);if(!(admin&&rosterCompetition?.can_manage))throw new Error('Manager access required.');await loadPermanentRoster(competitionId);const imports=await api('/roster/imports?competition_id='+encodeURIComponent(competitionId));$('rosterManagerTitle').textContent='Permanent roster — '+rosterCompetition.name;$('permanentRosterTable').innerHTML='<div class="table-wrap"><table><thead><tr><th>Player ID</th><th>Name</th><th>Email</th><th>Handicap</th><th>Status</th><th>Account link</th><th>Actions</th></tr></thead><tbody>'+permanentRoster.map(p=>'<tr><td>'+esc(p.membership_number||p.id)+'</td><td>'+esc(p.name)+'</td><td>'+esc(p.email||'')+'</td><td>'+esc(p.handicap)+'</td><td>'+(p.active?'Active':'Inactive')+'</td><td>'+(p.claimed_user_id?'Linked <button class="secondary" data-reset-profile="'+esc(p.id)+'">Reset</button>':'Not linked')+'</td><td>'+(p.active&&!p.claimed_user_id?'<button type="button" class="secondary" data-retire-unused-profile="'+esc(p.id)+'" data-profile-name="'+esc(p.name)+'">Retire if unused</button>':'—')+'</td></tr>').join('')+'</tbody></table></div>'+(imports.length?'<h3>Import history</h3><ul>'+imports.map(x=>'<li>'+esc(x.file_name||'Roster import')+' · '+esc(String(x.created_at).slice(0,10))+(x.undone_at?' · Undone':'')+'</li>').join('')+'</ul>':'<p class="hint">No roster imports yet.</p>');$('rosterManager').classList.remove('hidden');$('rosterManager').scrollIntoView({behavior:'smooth'});localize();}
   async function openLinkedAccounts(competitionId){
+    if(competitions.find(c=>c.id===competitionId)?.format==='marathon') return openCompetition(competitionId,'accounts');
     rosterCompetition=competitions.find(c=>c.id===competitionId);
     if(!(admin&&rosterCompetition?.can_manage))throw new Error('Manager access required.');
     const data=await api('/roster/links?competition_id='+encodeURIComponent(competitionId));
@@ -991,7 +992,7 @@ $('addCompetitionShortcut').textContent =
       }catch(error){fail(error);}
     });
   }
-  async function openCompetition(id) {
+  async function openCompetition(id, marathonTab) {
     qrStopScanning();
     if(rollingOver)throw new Error('Session rollover is still saving and verifying in Neon. Do not switch competitions yet.');
     const rows = await listCompetitions();
@@ -1006,7 +1007,12 @@ $('addCompetitionShortcut').textContent =
       $('printSavedSession').classList.add('hidden');
       $('nightlyBowlerCard').classList.add('hidden');
       show('portalViewer');
-      window.Marathon.mount($('viewerContent'),saved,competition.can_manage,(data,revision)=>api(endpoint,'POST',{data,revision}));
+      window.Marathon.mount($('viewerContent'),saved,competition.can_manage,{
+        save:(data,revision)=>api(endpoint,'POST',{data,revision}),
+        link:(bowlerId,email)=>api('/marathon/link?id='+encodeURIComponent(id),'POST',{bowlerId,email}),
+        equipment:games=>api('/marathon/equipment?id='+encodeURIComponent(id),'POST',{games}),
+        initialTab:marathonTab
+      });
       return;
     }
     if (competition.format==='delarosa'||competition.name.trim().toLocaleLowerCase() === 'de la rosa masters') {
@@ -1093,6 +1099,10 @@ $('addCompetitionShortcut').textContent =
     if(!admin&&role==='user')void loadNightlyBowler().catch(fail);
   }
   function renderViewer(data, personal, context={}) {
+    const viewerContent=$('viewerContent');
+    viewerContent.onchange=null;
+    viewerContent.onsubmit=null;
+    viewerContent.onclick=null;
     if (!data?.bowlers) {
       $('viewerContent').innerHTML = '<p>Results have not been published for this competition yet.</p>';
       localize();

@@ -6,14 +6,17 @@
   const esc = value => String(value ?? '').replace(/[&<>"']/g, char =>
     ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
 
-  function mount(root, saved, canManage, save) {
+  function mount(root, saved, canManage, actions) {
     const data = structuredClone(saved.data);
     const app = window.BowlingApp;
     const spanish = app.language() === 'es';
     const tr = (english, spanishText) => spanish ? spanishText : english;
     let revision = saved.revision;
     let dirty = false;
-    let tab = canManage ? 'registration' : 'brackets';
+    let tab = canManage ? (actions.initialTab==='accounts' ? 'accounts' : 'registration') : 'myGames';
+    let report = saved.report;
+    const links = saved.links || {};
+    let equipment = saved.equipment || games.map(() => ({ball:'',lane:null}));
 
     data.pricing ??= {currency:'MXN', blocks:Object.fromEntries(blocks.map(block =>
       [block, {buyIn:null, first:null, second:null}]))};
@@ -97,23 +100,84 @@
           <p>${awards.map(field => `${labels[field]} · ${pricing[field] === null ? '—' : money(pricing[field])}`).join(' | ')}</p>
           ${canManage ? `<button type="button" data-draw="${block}">${data.draws[block].length ?
             tr('Regenerate brackets','Volver a generar brackets') : tr('Generate brackets','Generar brackets')}</button>` : ''}
-          ${data.draws[block].map((ids, i) => `<div class="bracket-card">${app.bracketGraphic(ids,'hdcp',bowlers,i)}</div>`).join('') ||
+          ${data.draws[block].map((ids, i) => `<div class="bracket-card">${app.bracketGraphic(ids,'hdcp',bowlers,data.bracketNumbers?.[block]?.[i] ?? i)}</div>`).join('') ||
             `<p>${tr('No brackets drawn.','No se han generado brackets.')}</p>`}</section>`;
       }).join('');
     }
 
-    const tabs = {
-      registration:[tr('Registration & configuration','Registro y configuración'), registration],
-      scoring:[tr('Scoring','Puntuación'), scoring],
-      brackets:['Brackets', brackets]
+    function reports() {
+      const {people,pending,due,won}=report;
+      const rows=app.alphabetical(people).filter(row=>row.entries);
+      const table=(headers,body)=>`<div class="table-wrap"><table><thead><tr>${headers.map(label=>`<th>${label}</th>`).join('')}</tr></thead><tbody>${body}</tbody></table></div>`;
+      const details=rows.flatMap(row=>row.awards.map(award=>`<tr><td>${esc(row.name)}</td><td>${blockName(award.block)} · #${award.bracket}</td>
+        <td>${award.place}${award.tied ? tr(' (tie)',' (empate)') : ''}</td><td>${money(award.amount)}</td></tr>`)).join('');
+      return `<section class="card"><h2>${tr('Reports & payouts','Reportes y premios')}</h2>
+        ${canManage ? `<p>${tr('Assigned buy-ins','Inscripciones asignadas')} · ${due==null?'—':money(due)} |
+          ${tr('Calculated payouts','Premios calculados')} · ${money(won)}</p>` : ''}
+        ${table([headings[0],'Brackets',tr('Buy-ins','Inscripciones'),tr('Winnings','Premios')],
+          rows.map(row=>`<tr><td>${esc(row.name)}</td><td>${row.entries}</td><td>${row.unpriced?'—':money(row.due)}</td>
+            <td>${money(row.won)}</td></tr>`).join('') ||
+          `<tr><td colspan="4">${tr('No bracket spots assigned yet.','Todavía no hay lugares asignados.')}</td></tr>`)}
+        <h3>${tr('Payout detail','Detalle de premios')}</h3>
+        ${details ? table([headings[0],'Bracket',tr('Place','Lugar'),tr('Payout','Premio')],details) :
+          `<p>${tr('No calculated payouts yet.','Todavía no hay premios calculados.')}</p>`}
+        ${pending.length ? `<h3>${tr('Pending brackets','Brackets pendientes')}</h3><ul>${pending.map(item=>
+          `<li>${blockName(item.block)} · #${item.bracket} · ${item.reason==='scores' ?
+            tr('Awaiting scores','Faltan puntuaciones') : tr('Set the payouts','Configura los premios')}</li>`).join('')}</ul>` : ''}
+        </section>`;
+    }
+
+    function accounts() {
+      return `<section class="card"><h2>${tr('Bowler accounts','Cuentas de jugadores')}</h2>
+        <p>${tr('Link each bowler’s verified Brackets email to add this tournament to their dashboard.',
+                 'Vincula el correo verificado del jugador en Brackets para agregar el torneo a su panel.')}</p>
+        ${app.alphabetical(data.bowlers).map(bowler=>{
+          const linked=Object.hasOwn(links,bowler.id) ? links[bowler.id] : '';
+          return `<form class="actions" data-account="${esc(bowler.id)}">
+            <label>${esc(bowler.name)}<input name="email" type="email" maxlength="254" value="${esc(linked||'')}"
+              required ${linked?'readonly':''}></label>
+            <button ${linked?'data-unlink':''}>${linked?tr('Unlink','Desvincular'):tr('Link account','Vincular cuenta')}</button></form>`;
+        }).join('')}</section>`;
+    }
+
+    function myGames() {
+      const player=data.bowlers.find(bowler=>bowler.id===saved.bowlerId);
+      const scores=player.scores.filter(score=>score!==null);
+      const average=scores.length?(scores.reduce((sum,score)=>sum+score,0)/scores.length).toFixed(2):'—';
+      return `<section class="card"><h2>${esc(player.name)}</h2>
+        <p>${headings[1]} · ${player.handicap} | ${tr('Assigned lane','Pista asignada')} · ${player.lane??'—'} |
+          ${tr('Scratch average','Promedio scratch')} · ${average}</p>
+        <p>${blocks.map(block=>`${blockName(block)} · ${player.entries[block]}`).join(' | ')}</p>
+        <form data-equipment><h3>${tr('Ball and lane by game','Bola y pista por juego')}</h3>
+        <div class="table-wrap"><table><thead><tr><th>${tr('Game','Juego')}</th><th>Scratch</th><th>${headings[2]}</th>
+          <th>${tr('Bowling ball','Bola de boliche')}</th></tr></thead><tbody>${games.map(game=>`<tr>
+          <th scope="row">${game+1}</th><td>${player.scores[game]??'—'}</td>
+          <td><input name="lane${game}" type="number" min="1" max="999" aria-label="${headings[2]} G${game+1}"
+            value="${equipment[game].lane??''}"></td>
+          <td><input name="ball${game}" maxlength="120" aria-label="${tr('Ball','Bola')} G${game+1}"
+            value="${esc(equipment[game].ball)}"></td></tr>`).join('')}</tbody></table></div>
+        <div class="actions"><button>${tr('Save ball and lane log','Guardar bolas y pistas')}</button></div></form></section>`;
+    }
+
+    const tabs = canManage ? {
+      registration:[tr('Registration & configuration','Registro y configuración'),registration],
+      scoring:[tr('Scoring','Puntuación'),scoring],
+      brackets:['Brackets',brackets],
+      reports:[tr('Reports & payouts','Reportes y premios'),reports],
+      accounts:[tr('Bowler accounts','Cuentas de jugadores'),accounts]
+    } : {
+      myGames:[tr('My games','Mis juegos'),myGames],
+      brackets:['Brackets',brackets],
+      reports:[tr('My payouts','Mis premios'),reports]
     };
+
     const status = message => { root.querySelector('[data-status]').textContent = message; };
 
     function render() {
-      root.innerHTML = `${canManage ? `<nav class="tabs" aria-label="Marathon">
+      root.innerHTML = `<nav class="tabs" aria-label="Marathon">
         ${Object.entries(tabs).map(([key,[label]]) =>
           `<button type="button" data-marathon-tab="${key}" class="${key===tab?'active':''}"
-            aria-pressed="${key===tab}">${label}</button>`).join('')}</nav>` : ''}
+            aria-pressed="${key===tab}">${label}</button>`).join('')}</nav>
         <p role="status" data-status>${dirty ? tr('Unsaved changes','Cambios sin guardar') : ''}</p>${tabs[tab][1]()}`;
     }
 
@@ -140,11 +204,47 @@
         }
       }
       status(tr('Unsaved changes','Cambios sin guardar'));
-    } : null;
+    } : event => {
+      const input=event.target;
+      const match=/^(ball|lane)([0-9])$/.exec(input.name);
+      if (!match || !input.reportValidity()) return;
+      const [,field,game]=match;
+      equipment[Number(game)][field]=field==='ball' ? input.value : input.value==='' ? null : Number(input.value);
+      dirty=true;
+      status(tr('Unsaved changes','Cambios sin guardar'));
+    };
 
-    root.onsubmit = canManage ? event => {
+    root.onsubmit = async event => {
       event.preventDefault();
-      const fields = new FormData(event.target);
+      const form=event.target;
+      if (root.inert) return;
+      if (form.hasAttribute('data-equipment') || form.dataset.account) {
+        const fields=new FormData(form);
+        const unlink=event.submitter?.hasAttribute('data-unlink');
+        if (unlink && !confirm(tr('Unlink this bowler account?', '¿Desvincular esta cuenta?'))) return;
+        root.inert=true;
+        status(tr('Saving…','Guardando…'));
+        try {
+          if (form.dataset.account) {
+            const result=await actions.link(form.dataset.account,unlink ? '' : fields.get('email'));
+            if (result.email) links[form.dataset.account]=result.email;
+            else delete links[form.dataset.account];
+          } else {
+            const result=await actions.equipment(games.map(game => ({
+              ball:fields.get('ball'+game),
+              lane:fields.get('lane'+game)==='' ? null : Number(fields.get('lane'+game))
+            })));
+            equipment=result.games;
+            dirty=false;
+          }
+          render();
+          status(tr('Saved.','Guardado.'));
+        } catch(error) { status(error.message); }
+        finally { root.inert=false; }
+        return;
+      }
+      if (!canManage || !form.hasAttribute('data-add')) return;
+      const fields = new FormData(form);
       const name = fields.get('name').trim();
       if (!name || data.bowlers.some(bowler => bowler.name.localeCompare(name, undefined, {sensitivity:'base'}) === 0)) {
         status(tr('Enter a different bowler name.','Ingresa otro nombre de jugador.'));
@@ -157,9 +257,9 @@
         entries:{A:0, B:0, C:0}});
       dirty = true;
       render();
-    } : null;
+    };
 
-    root.onclick = canManage ? async event => {
+    root.onclick = async event => {
       const button = event.target.closest('button[data-save],button[data-draw],button[data-marathon-tab]');
       if (!button || root.inert) return;
       const invalid = root.querySelector('table input:invalid, input[data-price]:invalid');
@@ -184,8 +284,9 @@
       root.inert = true;
       status(tr('Saving…','Guardando…'));
       try {
-        const result = await save(next, revision);
+        const result = await actions.save(next, revision);
         revision = result.revision;
+        report = result.report;
         data.draws = next.draws;
         dirty = false;
         render();
@@ -195,7 +296,7 @@
       } finally {
         root.inert = false;
       }
-    } : null;
+    };
 
     render();
   }
