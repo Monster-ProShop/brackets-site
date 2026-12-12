@@ -1437,7 +1437,7 @@ function matchupSummary(data) {
   return rounds.map(map=>[...map].map(([id,opponents])=>({id,name:names[id],opponents})).sort((a,b)=>a.name.localeCompare(b.name)));
 }
 if(typeof window!=='undefined') window.BowlingApp={
-  fresh,alphabetical,buildBrackets,
+  fresh,alphabetical,buildBrackets,matchupSummary,
   setState(data){
     if(!data||!Array.isArray(data.bowlers)||!data.config) throw new Error('Invalid competition data');
     const language=state.language;state={...fresh(),...data,language,config:{...DEFAULT_CONFIG,...data.config}};

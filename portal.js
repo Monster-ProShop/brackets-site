@@ -1012,6 +1012,7 @@ $('addCompetitionShortcut').textContent =
         link:(bowlerId,email)=>api('/marathon/link?id='+encodeURIComponent(id),'POST',{bowlerId,email}),
         equipment:games=>api('/marathon/equipment?id='+encodeURIComponent(id),'POST',{games}),
         requestLink:bowlerId=>api('/marathon/link-request?id='+encodeURIComponent(id),'POST',{bowlerId}),
+        notify:async()=>api('/marathon/notifications?id='+encodeURIComponent(id),'POST',{subscription:await scorePushSubscription()}),
         initialTab:marathonTab
       });
       return;
@@ -1098,6 +1099,17 @@ $('addCompetitionShortcut').textContent =
     show('portalViewer');
     $('nightlyBowlerCard').classList.toggle('hidden',admin||role!=='user');
     if(!admin&&role==='user')void loadNightlyBowler().catch(fail);
+  }
+  async function scorePushSubscription() {
+    if(!('serviceWorker' in navigator)||!('PushManager' in window)||!cfg.vapidPublicKey)
+      throw new Error('Notifications are not available on this device yet.');
+    if(await Notification.requestPermission()!=='granted')
+      throw new Error('Notification permission was not granted.');
+    const registration=await navigator.serviceWorker.ready;
+    const existing=await registration.pushManager.getSubscription();
+    if(existing) return existing;
+    const key=Uint8Array.from(atob(cfg.vapidPublicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
+    return registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
   }
   function renderViewer(data, personal, context={}) {
     const viewerContent=$('viewerContent');
@@ -1197,11 +1209,7 @@ $('addCompetitionShortcut').textContent =
     });
     $('enableNotifications')?.addEventListener('click',async()=>{
       try {
-        if(!('serviceWorker' in navigator)||!('PushManager' in window)||!cfg.vapidPublicKey) throw new Error('Notifications are not available on this device yet.');
-        if(await Notification.requestPermission()!=='granted') throw new Error('Notification permission was not granted.');
-        const registration=await navigator.serviceWorker.ready;
-        const key=Uint8Array.from(atob(cfg.vapidPublicKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0));
-        const subscription=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:key});
+        const subscription=await scorePushSubscription();
         const linked=await api('/notifications','POST',{competitionId:current?.id,bowlerId:$('notifyBowler').value,eventDate:$('notifyDate').value,sessionId:context.sessionId,subscription});
         if(linked.personal)renderViewer(data,linked.personal,{...context,date:$('notifyDate').value});
         $('notifyStatus').textContent='Notifications enabled for '+$('notifyBowler').selectedOptions[0].textContent+' on '+$('notifyDate').value+'.';

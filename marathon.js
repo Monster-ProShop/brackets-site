@@ -57,7 +57,7 @@
     const tr = (english, spanishText) => spanish ? spanishText : english;
     let revision = saved.revision;
     let dirty = false;
-    let tab = canManage ? (actions.initialTab==='accounts' ? 'accounts' : 'registration') : 'myGames';
+    let tab = canManage ? (actions.initialTab==='accounts' ? 'accounts' : 'registration') : 'results';
     let report = saved.report;
     const links = saved.links || {};
     let requests = saved.requests || [];
@@ -196,6 +196,38 @@
         }).join('')}</section>`;
     }
 
+    function results() {
+      const player=data.bowlers.find(bowler=>bowler.id===saved.bowlerId);
+      const personal=report?.people[0];
+      const matchups=blocks.map((block,index)=>{
+        if (!data.draws[block].length) return '';
+        const bowlers=data.bowlers.map(bowler=>({...bowler,scores:Object.fromEntries(
+          [1,2,3].map(game=>['g'+game,bowler.scores[blockStart(index)+game-1]]))}));
+        const rounds=app.matchupSummary({bowlers,brackets:{hdcp:data.draws[block],scratch:[]}});
+        return rounds.map((round,game)=>{
+          const opponents=round.find(entry=>entry.id===player.id)?.opponents;
+          return `<li>G${blockStart(index)+game+1} · ${opponents?.length?opponents.map(esc).join(', '):tr('Pending','Pendiente')}</li>`;
+        }).join('');
+      }).join('');
+      const scoreRows=games.map((game)=>{
+        const score=player.scores[game];
+        return `<tr><th scope="row">${game+1}</th><td>${score??'—'}</td><td>${score===null?'—':score+player.handicap}</td></tr>`;
+      }).join('');
+      return `<section class="card"><h2>${tr('Your bowler and notifications','Tu jugador y notificaciones')}</h2>
+        <p><strong>${esc(player.name)}</strong> · ${headings[1]} +${player.handicap}</p>
+        <div class="actions"><button type="button" data-show-balance>${tr('Show my balance','Mostrar mi saldo')}</button>
+          <button type="button" class="secondary" data-notify>${tr('Enable notifications','Activar notificaciones')}</button></div>
+        <p role="status" data-notify-status></p></section>
+        <section class="card" data-balance tabindex="-1"><h2>${tr('Your balance','Tu saldo')} — ${esc(player.name)}</h2>
+          <p>${tr('Entry charges','Inscripciones')} · ${personal?.unpriced || !personal ? '—' : money(personal.due)} |
+            ${tr('Total won','Total ganado')} · ${personal ? money(personal.won) : '—'}</p></section>
+        <section class="card"><h2>${tr('Matchups','Enfrentamientos')}</h2>
+          ${matchups ? `<ul class="matchup-list">${matchups}</ul>` : `<p>${tr('Matchups will appear when brackets are drawn.','Los enfrentamientos aparecerán cuando se generen los brackets.')}</p>`}</section>
+        <section class="card"><h2>${tr('Scores with handicap','Puntuaciones con hándicap')}</h2>
+          <div class="table-wrap"><table><thead><tr><th>${tr('Game','Juego')}</th><th>Scratch</th><th>${headings[1]}</th></tr></thead>
+            <tbody>${scoreRows}</tbody></table></div></section>
+        ${brackets()}${reports()}`;
+    }
     function myGames() {
       const player=data.bowlers.find(bowler=>bowler.id===saved.bowlerId);
       const scores=player.scores.filter(score=>score!==null);
@@ -222,7 +254,8 @@
       reports:[tr('Reports & payouts','Reportes y premios'),reports],
       accounts:[tr('Bowler accounts','Cuentas de jugadores'),accounts]
     } : {
-      myGames:[tr('My games','Mis juegos'),myGames],
+      results:[tr('Results','Resultados'),results],
+      myGames:[tr('Lanes & bowling balls','Pistas y bolas'),myGames],
       brackets:['Brackets',brackets],
       reports:[tr('My payouts','Mis premios'),reports]
     };
@@ -319,8 +352,22 @@
     };
 
     root.onclick = async event => {
-      const button = event.target.closest('button[data-save],button[data-draw],button[data-marathon-tab]');
+      const button = event.target.closest('button[data-save],button[data-draw],button[data-marathon-tab],button[data-show-balance],button[data-notify]');
       if (!button || root.inert) return;
+      if (button.dataset.showBalance!==undefined) {
+        root.querySelector('[data-balance]').focus();
+        return;
+      }
+      if (button.dataset.notify!==undefined) {
+        button.disabled=true;
+        const feedback=root.querySelector('[data-notify-status]');
+        try {
+          await actions.notify();
+          feedback.textContent=tr('Score notifications enabled.','Notificaciones de puntuación activadas.');
+        } catch(error) {feedback.textContent=error.message;}
+        finally {button.disabled=false;}
+        return;
+      }
       const invalid = root.querySelector('table input:invalid, input[data-price]:invalid');
       if (invalid) return invalid.reportValidity();
       if (button.dataset.marathonTab) {
