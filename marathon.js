@@ -39,13 +39,13 @@
         total + bowler.entries[block] * data.pricing.blocks[block].buyIn, 0));
     };
     const headings = [tr('Bowler','Jugador'), tr('Handicap','Hándicap'), tr('Lane','Pista')];
-    const rows = (columns, cells) => {
-      const body = app.alphabetical(data.bowlers).map(bowler =>
+    const rows = (columns, cells, bowlers = data.bowlers, empty = tr('No bowlers registered.','No hay jugadores registrados.')) => {
+      const body = app.alphabetical(bowlers).map(bowler =>
         `<tr data-id="${esc(bowler.id)}"><th scope="row">${esc(bowler.name)}</th><td>${bowler.handicap}</td><td>${bowler.lane ?? '—'}</td>${cells(bowler)}</tr>`).join('');
       const headers = [...headings, ...columns];
       return `<div class="table-wrap" style="overflow:auto"><table><thead><tr>${headers.map(label =>
         `<th scope="col">${esc(label)}</th>`).join('')}</tr></thead><tbody>${body ||
-          `<tr><td colspan="${headers.length}">${tr('No bowlers registered.','No hay jugadores registrados.')}</td></tr>`}</tbody></table></div>`;
+          `<tr><td colspan="${headers.length}">${empty}</td></tr>`}</tbody></table></div>`;
     };
     const saveButton = label => canManage ? `<div class="actions"><button type="button" data-save>${label}</button></div>` : '';
 
@@ -78,12 +78,13 @@
     }
 
     function scoring() {
+      const participants = data.bowlers.filter(bowler => blocks.some(block => bowler.entries[block] > 0));
       const roster = rows(games.map(game => `G${game + 1}`), bowler => games.map(game => {
         const block = blocks[Math.floor((game - blockStart(0)) / 3)];
         const enabled = !block || bowler.entries[block] > 0;
         return `<td><input style="min-width:4rem" aria-label="${esc(bowler.name)} · G${game + 1}" data-score="${game}"
           type="number" min="0" max="300" value="${bowler.scores[game] ?? ''}" ${enabled ? '' : 'disabled'}></td>`;
-      }).join(''));
+      }).join(''), participants, tr('No bowlers are entered in brackets.', 'No hay jugadores inscritos en brackets.'));
       return `<section class="card"><h2>${tr('Marathon scoring','Puntuación Maratón')}</h2>
         <p>${blocks.map((block, index) => `${blockName(block)} · ${blockGames(index)}`).join(' | ')}.
         ${tr('Game 1 is outside the brackets.','El juego 1 queda fuera de los brackets.')}</p>
