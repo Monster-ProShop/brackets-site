@@ -147,7 +147,9 @@
           scores:Object.fromEntries([1, 2, 3].map(game => ['g' + game, bowler.scores[blockStart(index) + game - 1]]))
         }));
         const pricing = data.pricing.blocks[block];
-        return `<section class="card"><h2>${blockName(block)} · ${blockGames(index)}</h2>
+        return `<section class="card" data-bracket-block="${block}"><h2>${blockName(block)} · ${blockGames(index)}</h2>
+          ${canManage && data.draws[block].length ? `<button type="button" class="secondary no-print" data-block-pdf="${block}">
+            ${tr('Download block PDF','Descargar PDF del bloque')}</button>` : ''}
           <p>${awards.map(field => `${labels[field]} · ${pricing[field] === null ? '—' : money(pricing[field])}`).join(' | ')}</p>
           ${canManage ? `<button type="button" data-draw="${block}">${data.draws[block].length ?
             tr('Regenerate brackets','Volver a generar brackets') : tr('Generate brackets','Generar brackets')}</button>` : ''}
@@ -375,8 +377,25 @@
     };
 
     root.onclick = async event => {
-      const button = event.target.closest('button[data-save],button[data-draw],button[data-marathon-tab],button[data-show-balance],button[data-notify],button[data-image]');
+      const button = event.target.closest('button[data-save],button[data-draw],button[data-marathon-tab],button[data-show-balance],button[data-notify],button[data-image],button[data-block-pdf]');
       if (!button || root.inert) return;
+      if (button.dataset.blockPdf) {
+        if (!canManage) return;
+        const block=button.dataset.blockPdf;
+        const section=button.closest('[data-bracket-block]');
+        const heading=[actions.title,section.querySelector('h2').textContent].filter(Boolean).join(' · ');
+        const diagrams=Array.from(section.querySelectorAll('.bracket'),card=>({
+          svg:card.querySelector('svg').cloneNode(true),label:card.querySelector('.bracket-head strong').textContent
+        }));
+        button.disabled=true;
+        status(tr('Preparing block PDF…','Preparando PDF del bloque…'));
+        try {
+          await window.MarathonPDF.download(diagrams,heading,'marathon-block-'+block+'.pdf');
+          status(tr('Block PDF downloaded.','PDF del bloque descargado.'));
+        } catch(error) {status(tr('Could not download the block PDF.','No se pudo descargar el PDF del bloque.'));}
+        finally {button.disabled=false;}
+        return;
+      }
       if (button.dataset.image) {
         if (canManage) app.downloadBracketImage(button.closest('.bracket').querySelector('svg'),
           'marathon-block-'+button.dataset.image+'.svg');

@@ -1014,6 +1014,7 @@ $('addCompetitionShortcut').textContent =
         equipment:games=>api('/marathon/equipment?id='+encodeURIComponent(id),'POST',{games}),
         requestLink:bowlerId=>api('/marathon/link-request?id='+encodeURIComponent(id),'POST',{bowlerId}),
         notify:async()=>api('/marathon/notifications?id='+encodeURIComponent(id),'POST',{subscription:await scorePushSubscription()}),
+        title:competition.name,
         initialTab:marathonTab
       });
       return;
