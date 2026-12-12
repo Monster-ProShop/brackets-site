@@ -1,5 +1,6 @@
 (() => {
   const blocks = ['A', 'B', 'C'];
+  const blockStart = index => 1 + index * 3;
   const games = Array.from({length: 10}, (_, index) => index);
   const awards = ['buyIn', 'first', 'second'];
   const maxAmount = 1000000;
@@ -27,7 +28,7 @@
       second:tr('Second-place payout', 'Premio de segundo lugar')
     };
     const blockName = block => tr('Block ', 'Bloque ') + block;
-    const blockGames = index => `${tr('Games','Juegos')} ${index * 3 + 1}–${index * 3 + 3}`;
+    const blockGames = index => `${tr('Games','Juegos')} ${blockStart(index) + 1}–${blockStart(index) + 3}`;
     const money = cents => new Intl.NumberFormat(spanish ? 'es-MX' : 'en-US', {
       style:'currency', currency:data.pricing.currency, currencyDisplay:'code'
     }).format(cents / 100);
@@ -78,14 +79,14 @@
 
     function scoring() {
       const roster = rows(games.map(game => `G${game + 1}`), bowler => games.map(game => {
-        const block = blocks[Math.floor(game / 3)];
+        const block = blocks[Math.floor((game - blockStart(0)) / 3)];
         const enabled = !block || bowler.entries[block] > 0;
         return `<td><input style="min-width:4rem" aria-label="${esc(bowler.name)} · G${game + 1}" data-score="${game}"
           type="number" min="0" max="300" value="${bowler.scores[game] ?? ''}" ${enabled ? '' : 'disabled'}></td>`;
       }).join(''));
       return `<section class="card"><h2>${tr('Marathon scoring','Puntuación Maratón')}</h2>
         <p>${blocks.map((block, index) => `${blockName(block)} · ${blockGames(index)}`).join(' | ')}.
-        ${tr('Game 10 is outside the brackets.','El juego 10 queda fuera de los brackets.')}</p>
+        ${tr('Game 1 is outside the brackets.','El juego 1 queda fuera de los brackets.')}</p>
         ${roster}${saveButton(tr('Save scores','Guardar puntuaciones'))}</section>`;
     }
 
@@ -93,14 +94,14 @@
       return blocks.map((block, index) => {
         const bowlers = data.bowlers.map(bowler => ({
           ...bowler,
-          scores:Object.fromEntries([1, 2, 3].map(game => ['g' + game, bowler.scores[index * 3 + game - 1]]))
+          scores:Object.fromEntries([1, 2, 3].map(game => ['g' + game, bowler.scores[blockStart(index) + game - 1]]))
         }));
         const pricing = data.pricing.blocks[block];
         return `<section class="card"><h2>${blockName(block)} · ${blockGames(index)}</h2>
           <p>${awards.map(field => `${labels[field]} · ${pricing[field] === null ? '—' : money(pricing[field])}`).join(' | ')}</p>
           ${canManage ? `<button type="button" data-draw="${block}">${data.draws[block].length ?
             tr('Regenerate brackets','Volver a generar brackets') : tr('Generate brackets','Generar brackets')}</button>` : ''}
-          ${data.draws[block].map((ids, i) => `<div class="bracket-card">${app.bracketGraphic(ids,'hdcp',bowlers,data.bracketNumbers?.[block]?.[i] ?? i)}</div>`).join('') ||
+          ${data.draws[block].map((ids, i) => `<div class="bracket-card">${app.bracketGraphic(ids,'hdcp',bowlers,data.bracketNumbers?.[block]?.[i] ?? i,blockStart(index) + 1)}</div>`).join('') ||
             `<p>${tr('No brackets drawn.','No se han generado brackets.')}</p>`}</section>`;
       }).join('');
     }
