@@ -9,7 +9,7 @@
 
   function mount(root, saved, canManage, actions) {
     if (saved.overview) {
-      const {pricing,bracketCounts}=saved.overview;
+      const {pricing,bracketCounts,available=[],pending}=saved.overview;
       const spanish=window.BowlingApp.language()==='es';
       const tr=(english,translated)=>spanish?translated:english;
       const money=(block,field)=>{
@@ -22,14 +22,33 @@
       root.onsubmit=null;
       root.onclick=null;
       root.innerHTML=`<section class="card"><h2>${tr('Current Marathon session','Sesión actual del Maratón')}</h2>
-        <p>${tr('Ask the tournament manager to link your Brackets email to your roster entry to see your personal scores, brackets and payouts.',
-                 'Pide al organizador que vincule tu correo de Brackets con tu registro para ver tus puntuaciones, brackets y premios.')}</p>
+        <p>${tr('Select your roster name and request a link. Once approved, your personal results will appear here.',
+                 'Selecciona tu nombre y solicita la vinculación. Tras la aprobación, tus resultados aparecerán aquí.')}</p>
+        ${available.length ? `<form class="form-grid" data-link-request>
+          <label>${tr('Your bowler name','Tu nombre en el registro')}<select name="bowlerId" required>
+            <option value="">${tr('Choose your name','Selecciona tu nombre')}</option>
+            ${available.map(bowler=>`<option value="${esc(bowler.id)}" ${pending===bowler.id?'selected':''}>${esc(bowler.name)}</option>`).join('')}
+          </select></label><button>${tr('Request account link','Solicitar vinculación')}</button></form>` : ''}
+        <p role="status" data-request-status>${pending ? tr('Link request pending manager approval.','Solicitud pendiente de aprobación.') : ''}</p>
         <div class="table-wrap"><table><thead><tr><th>${tr('Block','Bloque')}</th><th>${tr('Games','Juegos')}</th>
           <th>Brackets</th><th>${tr('Buy-in','Inscripción')}</th><th>${tr('First place','Primer lugar')}</th>
           <th>${tr('Second place','Segundo lugar')}</th></tr></thead><tbody>
           ${blocks.map((block,index)=>`<tr><th scope="row">${block}</th><td>${blockStart(index)+1}–${blockStart(index)+3}</td>
             <td>${bracketCounts[block]}</td><td>${money(block,'buyIn')}</td><td>${money(block,'first')}</td><td>${money(block,'second')}</td></tr>`).join('')}
         </tbody></table></div></section>`;
+      root.onsubmit=async event=>{
+        event.preventDefault();
+        if (!event.target.hasAttribute('data-link-request')||root.inert) return;
+        const bowlerId=new FormData(event.target).get('bowlerId');
+        const status=root.querySelector('[data-request-status]');
+        root.inert=true;
+        try {
+          await actions.requestLink(bowlerId);
+          status.textContent=tr('Link request sent. Reopen the session after the manager approves it.',
+                                'Solicitud enviada. Vuelve a abrir la sesión cuando el organizador la apruebe.');
+        } catch(error) {status.textContent=error.message;}
+        finally {root.inert=false;}
+      };
       return;
     }
     const data = structuredClone(saved.data);
@@ -41,6 +60,7 @@
     let tab = canManage ? (actions.initialTab==='accounts' ? 'accounts' : 'registration') : 'myGames';
     let report = saved.report;
     const links = saved.links || {};
+    let requests = saved.requests || [];
     let equipment = saved.equipment || games.map(() => ({ball:'',lane:null}));
 
     data.pricing ??= {currency:'MXN', blocks:Object.fromEntries(blocks.map(block =>
@@ -154,9 +174,19 @@
     }
 
     function accounts() {
+      const pending=requests.map(request=>{
+        const bowler=data.bowlers.find(player=>player.id===request.bowler_id);
+        if (!bowler || Object.hasOwn(links,bowler.id)) return '';
+        return `<form class="actions" data-account="${esc(bowler.id)}">
+          <span>${esc(bowler.name)} · ${esc(request.email)}</span>
+          <input type="hidden" name="email" value="${esc(request.email)}">
+          <button>${tr('Approve link','Aprobar vinculación')}</button>
+        </form>`;
+      }).join('');
       return `<section class="card"><h2>${tr('Bowler accounts','Cuentas de jugadores')}</h2>
         <p>${tr('Link each bowler’s verified Brackets email to add this tournament to their dashboard.',
                  'Vincula el correo verificado del jugador en Brackets para agregar el torneo a su panel.')}</p>
+        ${pending ? `<h3>${tr('Pending link requests','Solicitudes pendientes')}</h3>${pending}` : ''}
         ${app.alphabetical(data.bowlers).map(bowler=>{
           const linked=Object.hasOwn(links,bowler.id) ? links[bowler.id] : '';
           return `<form class="actions" data-account="${esc(bowler.id)}">
@@ -253,7 +283,10 @@
         try {
           if (form.dataset.account) {
             const result=await actions.link(form.dataset.account,unlink ? '' : fields.get('email'));
-            if (result.email) links[form.dataset.account]=result.email;
+            if (result.email) {
+              links[form.dataset.account]=result.email;
+              requests=requests.filter(request=>request.bowler_id!==form.dataset.account&&request.email!==result.email);
+            }
             else delete links[form.dataset.account];
           } else {
             const result=await actions.equipment(games.map(game => ({

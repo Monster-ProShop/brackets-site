@@ -1011,6 +1011,7 @@ $('addCompetitionShortcut').textContent =
         save:(data,revision)=>api(endpoint,'POST',{data,revision}),
         link:(bowlerId,email)=>api('/marathon/link?id='+encodeURIComponent(id),'POST',{bowlerId,email}),
         equipment:games=>api('/marathon/equipment?id='+encodeURIComponent(id),'POST',{games}),
+        requestLink:bowlerId=>api('/marathon/link-request?id='+encodeURIComponent(id),'POST',{bowlerId}),
         initialTab:marathonTab
       });
       return;
