@@ -8,6 +8,30 @@
     ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[char]));
 
   function mount(root, saved, canManage, actions) {
+    if (saved.overview) {
+      const {pricing,bracketCounts}=saved.overview;
+      const spanish=window.BowlingApp.language()==='es';
+      const tr=(english,translated)=>spanish?translated:english;
+      const money=(block,field)=>{
+        const amount=pricing?.blocks?.[block]?.[field];
+        return amount==null ? '—' : new Intl.NumberFormat(spanish?'es-MX':'en-US',{
+          style:'currency',currency:pricing.currency,currencyDisplay:'code'
+        }).format(amount/100);
+      };
+      root.onchange=null;
+      root.onsubmit=null;
+      root.onclick=null;
+      root.innerHTML=`<section class="card"><h2>${tr('Current Marathon session','Sesión actual del Maratón')}</h2>
+        <p>${tr('Ask the tournament manager to link your Brackets email to your roster entry to see your personal scores, brackets and payouts.',
+                 'Pide al organizador que vincule tu correo de Brackets con tu registro para ver tus puntuaciones, brackets y premios.')}</p>
+        <div class="table-wrap"><table><thead><tr><th>${tr('Block','Bloque')}</th><th>${tr('Games','Juegos')}</th>
+          <th>Brackets</th><th>${tr('Buy-in','Inscripción')}</th><th>${tr('First place','Primer lugar')}</th>
+          <th>${tr('Second place','Segundo lugar')}</th></tr></thead><tbody>
+          ${blocks.map((block,index)=>`<tr><th scope="row">${block}</th><td>${blockStart(index)+1}–${blockStart(index)+3}</td>
+            <td>${bracketCounts[block]}</td><td>${money(block,'buyIn')}</td><td>${money(block,'first')}</td><td>${money(block,'second')}</td></tr>`).join('')}
+        </tbody></table></div></section>`;
+      return;
+    }
     const data = structuredClone(saved.data);
     const app = window.BowlingApp;
     const spanish = app.language() === 'es';
