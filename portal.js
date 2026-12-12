@@ -997,6 +997,18 @@ $('addCompetitionShortcut').textContent =
     const rows = await listCompetitions();
     const competition = rows.find(c => c.id === id);
     if (!competition) throw new Error('Competition is not available.');
+    if (competition.format==='marathon') {
+      if (saving||saveJob) await flushSaves();
+      const endpoint='/marathon?id='+encodeURIComponent(id);
+      const saved=await api(endpoint);
+      current=null;
+      $('viewerCompetition').textContent=competition.name;
+      $('printSavedSession').classList.add('hidden');
+      $('nightlyBowlerCard').classList.add('hidden');
+      show('portalViewer');
+      window.Marathon.mount($('viewerContent'),saved,competition.can_manage,(data,revision)=>api(endpoint,'POST',{data,revision}));
+      return;
+    }
     if (competition.format==='delarosa'||competition.name.trim().toLocaleLowerCase() === 'de la rosa masters') {
       // Finish any pending auth refresh before navigating so the tournament page
       // can reuse this session without presenting a second sign-in form.
@@ -2139,6 +2151,13 @@ $('addCompetitionShortcut').textContent =
     $('userEmailSearch').addEventListener('change',searchAccessUsers);
     $('userSearchResults').addEventListener('click',event=>{const button=event.target.closest('[data-pick-user]');if(!button)return;const account=accessUsers.find(item=>item.id===button.dataset.pickUser);if(!account)return;$('userEmailSearch').value=account.email;$('userSearchResults').innerHTML='';renderAccessUser(account);});
     $('adminCompetitionSearch').addEventListener('input',event=>{const q=event.target.value.trim().toLowerCase();document.querySelectorAll('[data-competition-search]').forEach(card=>card.classList.toggle('hidden',q&&!card.dataset.competitionSearch.includes(q)));});
+    $('competitionFormat').addEventListener('change', () => {
+      if ($('competitionFormat').value==='marathon') $('competitionKind').value='tournament';
+    });
+    $('competitionKind').addEventListener('change', () => {
+      if ($('competitionKind').value==='league' && $('competitionFormat').value==='marathon')
+        $('competitionFormat').value='traditional';
+    });
     $('createCompetition').addEventListener('submit',event => void createCompetition(event).catch(fail));
     const resetParams=new URLSearchParams(location.search),resetToken=resetParams.get('token'),resetError=resetParams.get('error');
     if(resetToken||resetError){
