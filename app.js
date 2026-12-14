@@ -13,6 +13,7 @@ const safe = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':
 const num = (value, fallback=0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
 const blankScores = () => ({g1:null,g2:null,g3:null});
 const ES = {
+  'Upload Updated Roster':'Subir Jugadores Actualizados',
   'Add one bowler':'Agregar un jugador',
   'Add a new bowler (no spreadsheet)':'Agregar jugador nuevo (sin Excel)',
   'First name':'Nombre',
