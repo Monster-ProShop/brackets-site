@@ -98,6 +98,9 @@
     };
     const saveButton = label => canManage ? `<div class="actions"><button type="button" data-save>${label}</button></div>` : '';
 
+    const canWithdraw=()=>blocks.every(block=>!data.draws[block].length)&&
+      data.bowlers.every(bowler=>bowler.scores.every(score=>score===null));
+
     function registration() {
       const configs = blocks.map((block, index) => `<div class="card"><h3>${blockName(block)} · ${blockGames(index)}</h3>
         ${awards.map(field => {
@@ -105,10 +108,10 @@
           return `<label>${labels[field]}<input data-price-block="${block}" data-price="${field}" type="number"
             min="0" max="${maxAmount}" step="0.01" value="${amount === null ? '' : amount / 100}"></label>`;
         }).join('')}</div>`).join('');
-      const roster = rows([...blocks.map(blockName), tr('Requested buy-ins','Inscripciones solicitadas')], bowler =>
+      const roster = rows([...blocks.map(blockName), tr('Requested buy-ins','Inscripciones solicitadas'),tr('Actions','Acciones')], bowler =>
         blocks.map(block => `<td><input aria-label="${esc(bowler.name)} · ${blockName(block)}"
           data-block="${block}" type="number" min="0" max="99" required value="${bowler.entries[block]}"></td>`).join('') +
-        `<td data-total>${requestedTotal(bowler)}</td>`);
+        `<td data-total>${requestedTotal(bowler)}</td><td>${canWithdraw()&&blocks.some(block=>bowler.entries[block]>0) ? `<button type="button" class="danger" data-withdraw="${esc(bowler.id)}">${tr('Withdraw','Retirar')}</button>` : '—'}</td>`);
       return `<section class="card"><h2>${tr('Buy-ins and payouts','Inscripciones y premios')}</h2>
         <label>${tr('Currency','Moneda')}<select data-currency>${['MXN','USD'].map(currency =>
           `<option ${data.pricing.currency===currency ? 'selected' : ''}>${currency}</option>`).join('')}</select></label>
@@ -377,7 +380,7 @@
     };
 
     root.onclick = async event => {
-      const button = event.target.closest('button[data-save],button[data-draw],button[data-marathon-tab],button[data-show-balance],button[data-notify],button[data-image],button[data-block-pdf]');
+      const button = event.target.closest('button[data-save],button[data-draw],button[data-marathon-tab],button[data-show-balance],button[data-notify],button[data-image],button[data-block-pdf],button[data-withdraw]');
       if (!button || root.inert) return;
       if (button.dataset.blockPdf) {
         if (!canManage) return;
@@ -425,6 +428,11 @@
       }
       const block = button.dataset.draw;
       const next = structuredClone(data);
+      if(button.dataset.withdraw){
+        const bowler=next.bowlers.find(row=>row.id===button.dataset.withdraw);
+        if(!bowler||!canWithdraw()||!confirm(tr('Withdraw this bowler from all blocks?','¿Retirar a este jugador de todos los bloques?')))return;
+        bowler.entries={A:0,B:0,C:0};
+      }
       if (block) {
         if (data.draws[block].length && !confirm(tr(`Replace the saved Block ${block} brackets?`,
                                                    `¿Reemplazar los brackets guardados del Bloque ${block}?`))) return;
@@ -441,6 +449,7 @@
         revision = result.revision;
         report = result.report;
         data.draws = next.draws;
+        data.bowlers = next.bowlers;
         dirty = false;
         render();
         status(tr('Saved.','Guardado.'));

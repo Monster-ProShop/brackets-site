@@ -266,7 +266,7 @@ $('addCompetitionShortcut').textContent =
         const mismatch=actualDoubles!==Number(entry.virtual_doubles_entries);
         const identity='<strong>'+esc(entry.name)+'</strong><span>HDCP '+entry.handicap_brackets+' · Scratch '+entry.scratch_brackets+' · High '+entry.high_game_entries+' · Doubles '+entry.virtual_doubles_entries+' confirmed / '+actualDoubles+' assigned'+(mismatch?' — RECONFIRM REQUIRED':'')+'<br><small>'+(entry.confirmed_at?'Registration confirmed':entry.submitted_by===user?.id?'Manager-entered registration':'Not confirmed by bowler')+' · '+(entry.confirmed_total_cents==null?'—':nightlyCurrency(entry.confirmed_total_cents))+' maximum</small></span>';
         return editable
-          ?'<form class="form-grid" data-nightly-approve="'+esc(e.id)+'" data-profile-id="'+esc(entry.profile_id)+'">'+identity+'<label>Handicap<input type="number" name="handicap" min="0" max="300" step="1" value="'+esc(entry.approved_handicap??entry.handicap_snapshot)+'"></label><button type="submit">'+(entry.handicap_status==='approved'?'Update handicap':'Approve handicap')+'</button></form>'
+          ?'<form class="form-grid" data-nightly-approve="'+esc(e.id)+'" data-profile-id="'+esc(entry.profile_id)+'">'+identity+'<label>Handicap<input type="number" name="handicap" min="0" max="300" step="1" value="'+esc(entry.approved_handicap??entry.handicap_snapshot)+'"></label><button type="submit">'+(entry.handicap_status==='approved'?'Update handicap':'Approve handicap')+'</button>'+(e.registrationOpen?'<div class="actions"><button type="button" class="secondary" data-nightly-edit-entry>Edit registration</button><button type="button" class="danger" data-nightly-withdraw>Withdraw</button></div>':'')+'</form>'
           :'<div class="form-grid">'+identity+'<span>Handicap '+esc(entry.approved_handicap??entry.handicap_snapshot)+' · '+(e.status==='cancelled'?'Cancelled':'Locked')+'</span></div>';
       }).join('');
       const options=activeRoster.map(p=>{
@@ -1877,7 +1877,31 @@ $('addCompetitionShortcut').textContent =
     $('nightlyManagerEvents').addEventListener('input',invalidateAssistedReview);
     $('nightlyManagerEvents').addEventListener('change',invalidateAssistedReview);
     $('nightlyManagerEvents').addEventListener('click',event=>void (async()=>{
-      const button=event.target.closest('[data-nightly-confirm],[data-nightly-edit],[data-nightly-apply],[data-nightly-reconcile-high]');if(!button)return;
+      const button=event.target.closest('[data-nightly-confirm],[data-nightly-edit],[data-nightly-apply],[data-nightly-reconcile-high],[data-nightly-edit-entry],[data-nightly-withdraw]');if(!button)return;
+      if(button.matches('[data-nightly-edit-entry],[data-nightly-withdraw]')){
+        const registration=button.closest('[data-nightly-approve]');
+        const {nightlyApprove:eventId,profileId}=registration.dataset;
+        if(button.matches('[data-nightly-edit-entry]')){
+          const form=$('nightlyManagerEvents').querySelector('[data-nightly-manual="'+CSS.escape(eventId)+'"]');
+          const select=form?.elements.namedItem('profileId');
+          if(select){
+            select.value=profileId;
+            select.dispatchEvent(new Event('change',{bubbles:true}));
+            form.elements.namedItem('handicapBrackets').focus();
+          }
+          return;
+        }
+        const message='Withdraw this bowler from the current session? Their permanent roster profile will be kept.';
+        if(!confirm(window.BowlingApp.translateText(message)))return;
+        await flushSaves();
+        const competitionId=current.id;
+        await api('/nightly/withdraw','POST',{competitionId,eventId,profileId});
+        if(current?.id!==competitionId)return;
+        await openCompetition(competitionId);
+        await loadNightlyManager();
+        notice('Bowler withdrawn from this session.');
+        return;
+      }
       if(button.matches('[data-nightly-reconcile-high]')){
         // A stale roster with High Game disabled triggers a deliberate 409 and
         // leaves the failed saveJob queued for recovery. That is precisely the
