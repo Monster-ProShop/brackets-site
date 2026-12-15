@@ -424,15 +424,21 @@ $('addCompetitionShortcut').textContent =
     submit.disabled=true;statusElement.textContent='Saving the new permanent roster bowler…';
     try{
       const result=await api('/roster/add','POST',data);
-      if(!result?.created||!result.profile?.id||!result.profile?.membership_number)
+      if(!result?.created||!result.profile?.id)
         throw new Error('Neon did not verify the new permanent roster profile.');
       form.reset();
       if(rosterCompetition?.id===competitionId&&!$('rosterManager').classList.contains('hidden'))
         await openRosterManager(competitionId);
       else await loadPermanentRoster(competitionId);
-      if(current?.id===competitionId&&!$('managerApp').classList.contains('hidden'))
+      if(current?.id===competitionId&&!$('managerApp').classList.contains('hidden')){
         await loadNightlyManager();
-      const message='Added '+result.profile.name+' · Player ID '+result.profile.membership_number+
+        const select=$('nightlyManagerEvents').querySelector('[data-nightly-manual] [name="profileId"]');
+        if(current?.id===competitionId&&select&&Array.from(select.options).some(option=>option.value===result.profile.id)){
+          select.value=result.profile.id;
+          select.dispatchEvent(new Event('change',{bubbles:true}));
+        }
+      }
+      const message='Added '+result.profile.name+(result.profile.membership_number?' · Player ID '+result.profile.membership_number:'')+
         '. Now use Session Sign-Up to confirm this bowler\'s entries and buy-ins; no session charge was created.';
       statusElement.textContent=message;notice(message);
       return result;
