@@ -144,7 +144,10 @@
     }
 
     function brackets() {
-      return blocks.map((block, index) => {
+      const all=canManage&&blocks.some(block=>data.draws[block].length)?`<div class="actions">
+        <button type="button" class="secondary" data-block-pdf="session">${tr('Download session brackets PDF','Descargar PDF de brackets de la sesión')}</button>
+        </div>`:'';
+      return all+blocks.map((block,index)=>{
         const bowlers = data.bowlers.map(bowler => ({
           ...bowler,
           scores:Object.fromEntries([1, 2, 3].map(game => ['g' + game, bowler.scores[blockStart(index) + game - 1]]))
@@ -385,15 +388,15 @@
       if (button.dataset.blockPdf) {
         if (!canManage) return;
         const block=button.dataset.blockPdf;
-        const section=button.closest('[data-bracket-block]');
-        const heading=[actions.title,section.querySelector('h2').textContent].filter(Boolean).join(' · ');
+        const section=block==='session'?root:button.closest('[data-bracket-block]');
+        const heading=[actions.title,block==='session'?'':section.querySelector('h2').textContent].filter(Boolean).join(' · ');
         const diagrams=Array.from(section.querySelectorAll('.bracket'),card=>({
           svg:card.querySelector('svg').cloneNode(true),label:card.querySelector('.bracket-head strong').textContent
         }));
         button.disabled=true;
         status(tr('Preparing block PDF…','Preparando PDF del bloque…'));
         try {
-          await window.MarathonPDF.download(diagrams,heading,'marathon-block-'+block+'.pdf');
+          await window.MarathonPDF.download(diagrams,heading,block==='session'?'marathon-session-brackets.pdf':'marathon-block-'+block+'.pdf');
           status(tr('Block PDF downloaded.','PDF del bloque descargado.'));
         } catch(error) {status(tr('Could not download the block PDF.','No se pudo descargar el PDF del bloque.'));}
         finally {button.disabled=false;}

@@ -1,5 +1,5 @@
-const CACHE='brackets-20261214-quick-roster-refresh';
-const CORE=['/','/index.html','/app.js?v=20261214-quick-roster-refresh','/portal.js?v=20261214-quick-roster-refresh','/link-identity.mjs','/competition-qr.mjs','/save-merge.js?v=20261214-quick-roster-refresh','/assets/marathon-pdf.js?v=20261214-quick-roster-refresh','/marathon.js?v=20261214-quick-roster-refresh','/portal-config.js','/manifest.webmanifest','/assets/brackets-logo.png?v=20260922','/assets/app-icon.svg'];
+const CACHE='brackets-20261214-session-bracket-pdf';
+const CORE=['/','/index.html','/app.js?v=20261214-session-bracket-pdf','/portal.js?v=20261214-session-bracket-pdf','/link-identity.mjs','/competition-qr.mjs','/save-merge.js?v=20261214-session-bracket-pdf','/assets/marathon-pdf.js?v=20261214-session-bracket-pdf','/marathon.js?v=20261214-session-bracket-pdf','/portal-config.js','/manifest.webmanifest','/assets/brackets-logo.png?v=20260922','/assets/app-icon.svg'];
 self.addEventListener('install',e=>e.waitUntil(caches.open(CACHE).then(c=>c.addAll(CORE)).then(()=>self.skipWaiting())));
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch', event=>{

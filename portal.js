@@ -1186,6 +1186,22 @@ $('addCompetitionShortcut').textContent =
       ((data.standings?.[i]||[]).filter(x=>canViewSummary||x.name===selected?.name).length?'<h3>Standings after game '+(i+1)+'</h3><ol>'+data.standings[i].filter(x=>canViewSummary||x.name===selected?.name).map(x=>'<li>'+esc(x.name)+' — '+esc(x.score)+'</li>').join('')+'</ol>':'')+'</div>').join('');
     const notify='<div class="card no-print"><h2>Your bowler and notifications</h2><p>Choose your bowler once for this league. Confirming links this account until a Manager resets it. Notifications are optional.</p><div class="form-grid"><label>Bowler<select id="notifyBowler"'+(personal?' disabled':'')+'>'+alphabetical(data.bowlers).map(b=>'<option value="'+esc(b.id)+'"'+(b.id===(personal?.id||context.selectedId)?' selected':'')+'>'+esc(b.name)+'</option>').join('')+'</select></label><label>Event date<input id="notifyDate" type="date" value="'+esc(context.date||new Date().toLocaleDateString('en-CA'))+'"></label></div><div class="actions"><button id="showBalance" type="button">Show my balance</button><button id="enableNotifications" class="secondary" type="button">Enable notifications</button></div><p id="notifyStatus" class="hint"></p></div>';
     $('viewerContent').innerHTML = (canViewSummary?'<nav class="tabs viewer-tabs no-print"><button type="button" data-viewer-tab="results" class="active">Results</button><button type="button" data-viewer-tab="summary">Summary</button></nav><section class="viewer-tab-panel" data-viewer-panel="summary">'+summaryCard+'</section>':'')+'<section class="viewer-tab-panel active" data-viewer-panel="results">' + (showBowlerTools?notify+finances:'') + ((selected||canViewSummary)?progress + scoreboard + '<div id="userBrackets">'+bracketCards(personal?.id)+'</div>' + pairs + awards:'') + '</section>';
+    if(canViewSummary&&$('userBrackets')?.querySelector?.('svg')){
+      const button=document.createElement('button');
+      button.type='button';
+      button.className='secondary no-print';
+      button.textContent='Download session brackets PDF';
+      $('userBrackets').prepend(button);
+      button.addEventListener('click',async()=>{
+        const diagrams=Array.from($('userBrackets').querySelectorAll('.bracket-scroll svg'),svg=>({
+          svg:svg.cloneNode(true),label:svg.getAttribute('aria-label')||'Bracket'
+        }));
+        button.disabled=true;
+        try{await window.MarathonPDF.download(diagrams,$('viewerCompetition').textContent,'session-brackets.pdf');}
+        catch(error){fail(new Error('Could not download brackets PDF.'));}
+        finally{button.disabled=false;}
+      });
+    }
     document.querySelectorAll('[data-viewer-tab]').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('[data-viewer-tab]').forEach(x=>x.classList.toggle('active',x===button));document.querySelectorAll('[data-viewer-panel]').forEach(x=>x.classList.toggle('active',x.dataset.viewerPanel===button.dataset.viewerTab));}));
     $('notifyBowler')?.addEventListener('change',()=>{if(!canViewSummary)renderViewer(data,null,{...context,selectedId:$('notifyBowler').value,date:$('notifyDate').value});});
     $('showBalance')?.addEventListener('click',async()=>{

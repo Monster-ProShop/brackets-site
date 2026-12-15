@@ -13,6 +13,9 @@ const safe = value => String(value).replace(/[&<>"']/g, ch => ({'&':'&amp;','<':
 const num = (value, fallback=0) => Number.isFinite(Number(value)) ? Number(value) : fallback;
 const blankScores = () => ({g1:null,g2:null,g3:null});
 const ES = {
+  'Download session brackets PDF':'Descargar PDF de brackets de la sesión',
+  'Preparing brackets PDF…':'Preparando PDF de brackets…',
+  'Could not download brackets PDF.':'No se pudo descargar el PDF de brackets.',
   'Upload Updated Roster':'Subir Jugadores Actualizados',
   'Add one bowler':'Agregar un jugador',
   'Add a new bowler (no spreadsheet)':'Agregar jugador nuevo (sin Excel)',
@@ -1038,6 +1041,8 @@ function render() {
   for(const type of ['hdcp','scratch']) {
     document.getElementById(type+'Brackets').innerHTML=state.brackets[type].map((ids,i)=>'<div class="bracket"><div class="bracket-head"><strong>'+(type==='hdcp'?'Handicap':'Scratch')+' bracket #'+(i+1)+'</strong><button class="secondary no-print" data-download="'+type+':'+i+'">Download SVG image</button></div><div class="bracket-scroll">'+bracketGraphic(ids,type,state.bowlers,i)+'</div></div>').join('') || '<p class="hint">No brackets generated. At least eight different bowlers must select this event.</p>';
   }
+  const exportButton=document.getElementById('downloadSessionBrackets');
+  if(exportButton)exportButton.disabled=!state.brackets.hdcp.length&&!state.brackets.scratch.length;
   const unused=alphabetical(state.bowlers).flatMap(b=>['hdcp','scratch'].map(t=>{const n=b[t+'Count']-assignedCount(t,b.id);return n>0?b.name+': '+n+' unused '+t+' '+(n===1?'spot':'spots'):null;})).filter(Boolean);
   document.getElementById('bracketNotice').innerHTML=state.generated&&unused.length?'<p class="notice">Willingness above the available full brackets: '+safe(unused.join(' · '))+'</p>':'';
   const scoringIds=new Set([...state.brackets.hdcp.flat(),...state.brackets.scratch.flat(),...state.pairs.flat()].filter(Boolean)),scoringBowlers=state.bowlers.filter(b=>scoringIds.has(b.id)||b.high);
@@ -1377,6 +1382,19 @@ function setup() {
     const index=Number(button.dataset.removePair),ids=state.pairs[index];
     if(!ids||!confirm('Remove this Doubles team?'))return;
     state.pairs.splice(index,1);persist();render();status('Doubles team removed.');
+  });
+  document.getElementById('downloadSessionBrackets')?.addEventListener('click',async event=>{
+    const button=event.currentTarget;
+    const sections=['hdcpBrackets','scratchBrackets'];
+    const diagrams=sections.flatMap(id=>Array.from(document.getElementById(id).querySelectorAll('.bracket'),card=>({
+      svg:card.querySelector('svg').cloneNode(true),label:card.querySelector('.bracket-head strong').textContent
+    })));
+    button.disabled=true;
+    try {
+      const title=document.getElementById('viewerCompetition')?.textContent?.trim()||'Brackets';
+      await window.MarathonPDF.download(diagrams,title,'session-brackets.pdf');
+    } catch(error) {status(translateText('Could not download brackets PDF.'));}
+    finally {button.disabled=!state.brackets.hdcp.length&&!state.brackets.scratch.length;}
   });
   document.getElementById('brackets').addEventListener('click',e=>{
     const button=e.target.closest('[data-download]');if(!button)return;
