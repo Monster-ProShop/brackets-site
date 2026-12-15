@@ -1703,7 +1703,7 @@ $('addCompetitionShortcut').textContent =
     });
     $('resendVerification').addEventListener('click',async () => {
       try {
-        const {error} = await client.auth.sendVerificationEmail({email:verificationEmail,callbackURL:location.origin+location.pathname});
+        const {error} = await client.auth.emailOtp.sendVerificationOtp({email:verificationEmail,type:'email-verification'});
         if (error) throw error;
         notice('A new verification code has been sent.');
       } catch (error) { fail(error); }
