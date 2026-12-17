@@ -17,6 +17,18 @@ const ES = {
   'Preparing brackets PDF…':'Preparando PDF de brackets…',
   'Could not download brackets PDF.':'No se pudo descargar el PDF de brackets.',
   'Upload Updated Roster':'Subir Jugadores Actualizados',
+  'Start new session':'Iniciar nueva sesión','Session':'Sesión','Register tonight':'Inscribir jugadores',
+  'Search roster':'Buscar en el padrón','Review and generate':'Revisar y generar',
+  'Full brackets':'Brackets completos','Spots not charged':'Lugares sin cobro','Below minimum':'Debajo del mínimo',
+  'Review & sync all entries and Doubles':'Revisar y sincronizar inscripciones y parejas',
+  'Assign Doubles partners':'Asignar parejas virtuales','Doubles payout percentages':'Porcentajes de premios de parejas',
+  'Handicap bracket - first place':'Bracket con hándicap - primer lugar',
+  'Handicap bracket - second place':'Bracket con hándicap - segundo lugar',
+  'Scratch bracket - first place':'Bracket scratch - primer lugar',
+  'Scratch bracket - second place':'Bracket scratch - segundo lugar',
+  'Review the date, buy-ins and payouts before opening registration. The previous session is archived automatically.':'Revisa la fecha, las cuotas y los premios antes de abrir las inscripciones. La sesión anterior se archiva automáticamente.',
+  'Enter one percentage per paid place, separated by commas. The combined payout cannot exceed 100%.':'Ingresa un porcentaje por lugar premiado, separado por comas. La suma no puede superar el 100%.',
+  'High Game divides 90% of entry fees across the three games.':'Línea Alta reparte el 90% de las inscripciones entre los tres juegos.',
   'Add one bowler':'Agregar un jugador',
   'Add a new bowler (no spreadsheet)':'Agregar jugador nuevo (sin Excel)',
   'First name':'Nombre',
@@ -451,11 +463,8 @@ function seedBracket(ids,matchups) {
   pairs.forEach(([a,b])=>{const key=drawPairKey(a,b);if(key)matchups.set(key,(matchups.get(key)||0)+1);});
   return pairs.flat();
 }
-function buildBrackets(bowlers,type) {
-  const prop = type==='hdcp'?'hdcpCount':'scratchCount';
-  const pool = bowlers.map(b=>({id:b.id,limit:Math.max(0,Math.floor(Number(b[prop])||0)),assigned:0}));
-  const eligible=pool.filter(b=>b.limit>0).length;
-  if(eligible<8) return [];
+function bracketCapacity(limits) {
+  const pool=limits.map(limit=>({limit:Math.max(0,Math.floor(Number(limit)||0))}));
   const spots=8;
   const total = pool.reduce((n,b)=>n+b.limit,0);
   let low=0, high=Math.floor(total/spots);
@@ -467,7 +476,12 @@ function buildBrackets(bowlers,type) {
     if(pool.reduce((n,b)=>n+Math.min(b.limit,mid),0)>=spots*mid) low=mid;
     else high=mid-1;
   }
-  const count=low, entries=count*spots;
+  return low;
+}
+function buildBrackets(bowlers,type) {
+  const prop=type==='hdcp'?'hdcpCount':'scratchCount';
+  const pool=bowlers.map(b=>({id:b.id,limit:Math.max(0,Math.floor(Number(b[prop])||0)),assigned:0}));
+  const spots=8,count=bracketCapacity(pool.map(b=>b.limit)),entries=count*spots;
   if(!count) return [];
   // Spread spots across bowlers first, then use the remaining capacity.
   for(let i=0;i<entries;i++) {
@@ -1422,14 +1436,19 @@ function setup() {
   document.getElementById('startFresh').addEventListener('click',async()=>{
     const archiveLabel=document.getElementById('sessionLabel').value.trim();
     const archiveDate=document.getElementById('sessionDate').value;
+    if(globalThis.MONSTER_PORTAL_MODE){
+      globalThis.MonsterPortal?.openNightlySetup({archiveLabel,archiveDate});
+      return;
+    }
     const prompt='Start a new session? The completed session, including scores, bracket draws, payments and winnings, will be archived in Neon before the next session begins. Your roster and handicaps stay in place. If the database archive fails, the current session will not be reset.';
     const archiveDetails=archiveLabel?'\n\nArchive the COMPLETED session as: '+archiveLabel+
       (archiveDate?' ('+archiveDate+')':''):archiveDate?'\n\nArchive date: '+archiveDate:'';
     if(!confirm((state.language==='es'?translateText(prompt):prompt)+archiveDetails))return;
     const button=document.getElementById('startFresh'),saveState=document.getElementById('sessionSaveState');button.disabled=true;saveState.textContent='Starting a new session…';
     try {
-      if(globalThis.MONSTER_PORTAL_MODE)await globalThis.MonsterPortal?.startFresh({archiveLabel,archiveDate});
-      else {const config={...state.config},language=state.language;state=fresh();state.config=config;state.language=language;persist();render();document.querySelector('[data-tab="registration"]').click();}
+      const config={...state.config},language=state.language;
+      state=fresh();state.config=config;state.language=language;
+      persist();render();document.querySelector('[data-tab="registration"]').click();
       saveState.textContent='A new session is ready with the roster and handicaps preserved.';
     } catch(error){const message=error.message||'Could not start a new session.';saveState.textContent=message;status(message);}
     finally{button.disabled=false;translateUI();}
@@ -1461,7 +1480,7 @@ function matchupSummary(data) {
   return rounds.map(map=>[...map].map(([id,opponents])=>({id,name:names[id],opponents})).sort((a,b)=>a.name.localeCompare(b.name)));
 }
 if(typeof window!=='undefined') window.BowlingApp={
-  fresh,alphabetical,buildBrackets,matchupSummary,
+  fresh,alphabetical,buildBrackets,bracketCapacity,matchupSummary,
   setState(data){
     if(!data||!Array.isArray(data.bowlers)||!data.config) throw new Error('Invalid competition data');
     const language=state.language;state={...fresh(),...data,language,config:{...DEFAULT_CONFIG,...data.config}};

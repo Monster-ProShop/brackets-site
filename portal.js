@@ -242,6 +242,50 @@ $('addCompetitionShortcut').textContent =
     localize();
   }
   const nightlyDate=value=>new Date(value).toLocaleString(window.BowlingApp?.language()==='es'?'es-MX':'en-US',{dateStyle:'medium',timeStyle:'short'});
+  const nightBuyIns=[['handicapBrackets','hdcpBuyin','Handicap brackets'],
+    ['scratchBrackets','scratchBuyin','Scratch brackets'],['highGameEntries','highBuyin','High Game'],
+    ['virtualDoublesEntries','pairsBuyin','Virtual Doubles']];
+  const nightBracketPrizes=[['hdcpFirstAmount','Handicap bracket - first place'],
+    ['hdcpSecondAmount','Handicap bracket - second place'],['scratchFirstAmount','Scratch bracket - first place'],
+    ['scratchSecondAmount','Scratch bracket - second place']];
+  function showSessionSetup(competitionId,event){
+    const panel=$('nightlyNewSessionPanel');
+    const setupKey=competitionId+':'+(event?.state_session_id||'');
+    if(panel.dataset.setupKey===setupKey)return;
+    panel.dataset.setupKey=setupKey;
+    const state=window.BowlingApp.getState(),config=state.config;
+    const date=new Date().toLocaleDateString('en-CA');
+    const lastLabel=event?.label||state.sessionLabel||'';
+    $('nightlyNewSessionLabel').value=/\b\d+$/.test(lastLabel)&&!/^Session \d{4}-\d{2}-\d{2}$/.test(lastLabel)
+      ?lastLabel.replace(/\d+$/,value=>String(Number(value)+1))
+      :window.BowlingApp.translateText('Session')+' '+date;
+    $('nightlyNewSessionDate').value=date;
+    $('nightlySetupPricing').innerHTML=[...nightBuyIns.map(([,key,label])=>[key,label]),...nightBracketPrizes].map(([key,label])=>
+      '<label>'+esc(window.BowlingApp.translateText(label))+' <small>'+esc(config.currency)+'</small><input type="number" name="'+key+
+      '" value="'+esc(config[key]??0)+'" min="0" max="100000" step="0.01" required></label>').join('')+
+      '<label>Doubles payout percentages<input name="pairsPlacePercentages" value="'+
+      esc((config.pairsPlacePercentages||[90]).join(', '))+'" required aria-describedby="nightlyPayoutHelp"></label>'+
+      '<p id="nightlyPayoutHelp" class="hint">Enter one percentage per paid place, separated by commas. The combined payout cannot exceed 100%.</p>'+
+      '<p class="hint">High Game divides 90% of entry fees across the three games.</p>';
+    $('nightlyNewSessionStatus').textContent='';
+  }
+  function bracketReview(entries,key){
+    const limits=entries.map(entry=>Number(entry[key])||0);
+    const count=window.BowlingApp.bracketCapacity(limits);
+    return {count,unused:limits.reduce((sum,limit)=>sum+limit,0)-count*8};
+  }
+  function updateAssistedTotal(form){
+    const option=form.elements.namedItem('profileId').selectedOptions[0];
+    const fieldset=form.querySelector('[data-nightly-entry-fields]');
+    const selected=!!option?.value;
+    fieldset.hidden=!selected;
+    fieldset.disabled=!selected;
+    if(!selected)return;
+    form.querySelector('[data-nightly-handicap]').textContent=option.dataset.handicap;
+    const counts=nightlyAmounts(form),prices=JSON.parse(form.dataset.entryPrices);
+    const cents=nightBuyIns.reduce((sum,[key])=>sum+counts[key]*Number(prices[key]||0),0);
+    form.querySelector('[data-nightly-estimate]').textContent=nightlyCurrency(cents,form.dataset.currency);
+  }
   async function loadNightlyManager(){
     if(!admin)return;
     const id=current?.can_manage?current.id:null;
@@ -255,10 +299,10 @@ $('addCompetitionShortcut').textContent =
     }
     const activeRoster=roster.filter(p=>p.active);
     const sessionEvents=data.events.filter(e=>e.state_session_id===data.currentSessionId);
-    const needsNewSession=!sessionEvents.length||sessionEvents.every(e=>['cancelled','closed','generated'].includes(e.status));
+    const needsNewSession=nightlyArchiveDraft?.competitionId===id||!sessionEvents.length||
+      sessionEvents.every(e=>['cancelled','closed','generated'].includes(e.status));
     $('nightlyNewSessionPanel').classList.toggle('hidden',!needsNewSession);
-    if(needsNewSession && !$('nightlyNewSessionDate').value)
-      $('nightlyNewSessionDate').value=new Date().toLocaleDateString('en-CA');
+    if(needsNewSession)showSessionSetup(id,sessionEvents[0]);
     $('nightlyManagerEvents').innerHTML=sessionEvents.length?sessionEvents.map(e=>{
       const editable=!e.handicapsLocked && !e.first_score_at && e.status!=='cancelled';
       const forms=e.entries.map(entry=>{
@@ -269,13 +313,13 @@ $('addCompetitionShortcut').textContent =
           ?'<form class="form-grid" data-nightly-approve="'+esc(e.id)+'" data-profile-id="'+esc(entry.profile_id)+'">'+identity+'<label>Handicap<input type="number" name="handicap" min="0" max="300" step="1" value="'+esc(entry.approved_handicap??entry.handicap_snapshot)+'"></label><button type="submit">'+(entry.handicap_status==='approved'?'Update handicap':'Approve handicap')+'</button>'+(e.registrationOpen?'<div class="actions"><button type="button" class="secondary" data-nightly-edit-entry>Edit registration</button><button type="button" class="danger" data-nightly-withdraw>Withdraw</button></div>':'')+'</form>'
           :'<div class="form-grid">'+identity+'<span>Handicap '+esc(entry.approved_handicap??entry.handicap_snapshot)+' · '+(e.status==='cancelled'?'Cancelled':'Locked')+'</span></div>';
       }).join('');
-      const options=activeRoster.map(p=>{
+      const options=window.BowlingApp.alphabetical(activeRoster).map(p=>{
         const previous=e.entries.find(entry=>entry.profile_id===p.id);
         const values={handicapBrackets:previous?.handicap_brackets??0,
           scratchBrackets:previous?.scratch_brackets??0,
           highGameEntries:previous?.high_game_entries??0,
           virtualDoublesEntries:e.actualDoublesCounts?.[p.id]??0};
-        return '<option value="'+esc(p.id)+'" data-registered-counts="'+esc(JSON.stringify(values))+'">'+esc(p.name)+' · '+esc(p.membership_number||'No Player ID')+'</option>';
+        return '<option value="'+esc(p.id)+'" data-handicap="'+esc(previous?.approved_handicap??previous?.handicap_snapshot??p.handicap)+'" data-registered-counts="'+esc(JSON.stringify(values))+'">'+esc(p.name)+' · '+esc(p.membership_number||'No Player ID')+'</option>';
       }).join('');
       const cancelled=e.status==='cancelled',finished=e.status!=='open';
       const pricingPending=e.status==='open'&&!e.pricesConfirmed;
@@ -293,6 +337,13 @@ $('addCompetitionShortcut').textContent =
           +'</div>':'';
 
       const quality=e.eligibility||{},eligible=quality.fulfilled||{};
+      const hdcp=bracketReview(e.entries,'handicap_brackets'),scratch=bracketReview(e.entries,'scratch_brackets');
+      const line=(label,plan)=>'<tr><th scope="row">'+label+'</th><td>'+
+        (plan.count?'Qualified':'Below minimum')+'</td><td>'+plan.count+'</td><td>'+plan.unused+'</td></tr>';
+      const plan=e.registrationOpen?'<h4>Review and generate</h4><div class="table-wrap"><table><thead><tr><th>Event</th><th>Status</th><th>Full brackets</th><th>Spots not charged</th></tr></thead><tbody>'+
+        line('Handicap brackets',hdcp)+line('Scratch brackets',scratch)+
+        '<tr><th scope="row">High Game</th><td>'+(eligible.highGame?'Qualified':'Below minimum')+'</td><td>—</td><td>—</td></tr>'+
+        '<tr><th scope="row">Virtual Doubles</th><td>'+(eligible.virtualDoubles?'Qualified':'Below minimum')+'</td><td>—</td><td>—</td></tr></tbody></table></div>':'';
       const readiness=finished?'<p><strong>Event minimums:</strong> Handicap brackets '+(eligible.handicapBrackets?'Qualified':'Cancelled')+
         ' · Scratch brackets '+(eligible.scratchBrackets?'Qualified':'Cancelled')+
         ' · High Game '+(eligible.highGame?'Qualified':'Cancelled')+
@@ -309,15 +360,18 @@ $('addCompetitionShortcut').textContent =
           :'<p class="hint">Pre-scoring check: all qualifying events are prepared in Neon.</p>'
         :'';
       return '<div class="pair-card"><h3>'+esc(e.label)+'</h3><p>'+(cancelled?'Cancelled — insufficient participation':e.registrationOpen?'Registration open until bracket generation':pricingPending?'Registration pending — confirm costs first':'Registration closed')+' · '+(e.handicapsLocked?'Handicaps locked':'Handicaps editable')+'</p>'+priceApproval
-        +(cancelled?'<p class="notice">This night was cancelled because no event met its minimum. Registrations are retained; no draws or charges will be created.</p>':'')+readiness+firstScoreStatus
-        +((e.status==='open'||e.status==='closed')&&!e.handicapsLocked?'<button type="button" class="secondary" data-nightly-apply="'+esc(e.id)+'">Review & sync all entries and Doubles</button><p class="hint">One review confirms each manager-assisted bowler\'s actual Doubles partnerships, revised maximum commitment and handicap, then synchronizes the High Game and bracket roster in Neon. No payment is collected.</p>':'')
+        +(cancelled?'<p class="notice">This night was cancelled because no event met its minimum. Registrations are retained; no draws or charges will be created.</p>':'')+firstScoreStatus
         +(e.needsHighReconciliation&&e.handicapsLocked?'<p class="notice">The scoring roster has '+esc(e.highReconciliationCount)+' High Game registration mismatches. Confirmed entries are preserved. Use the safe reconciliation below to update only High Game participation and payouts, without changing official scores.</p><button type="button" class="secondary" data-nightly-reconcile-high="'+esc(e.id)+'">Restore verified High Game entries</button>':'')
-        +'<h4>Bowler registrations</h4>'+(forms||'<p class="hint">No registrations yet.</p>')
-        +(e.registrationOpen?'<h4>Admin-assisted signup</h4><p class="hint">Available for both digital and manual nights while registration is open. Register a bowler from the permanent roster, even without a bowler account.</p>'
-          +(options?'<form data-nightly-manual="'+esc(e.id)+'"><div class="form-grid"><label>Register bowler<select name="profileId" required><option value="" selected disabled>Select bowler</option>'+options+'</select></label>'+nightlyCounts()+'</div><button type="submit">Review assisted registration & total</button><section data-nightly-review aria-live="polite"></section></form>':'<p class="hint">Add active bowlers to the permanent roster before assisting with signup.</p>'):'')
+        +(e.registrationOpen?'<h4>Register tonight</h4><div class="actions"><button type="button" class="secondary" data-nightly-add-bowler>Add bowler</button><button type="button" class="secondary" data-nightly-upload-roster>Upload Updated Roster</button></div>'
+          +(options?'<form data-nightly-manual="'+esc(e.id)+'" data-entry-prices="'+esc(JSON.stringify(e.pricing||{}))+'" data-currency="'+esc(data.currency||'')+'"><div class="form-grid"><label>Search roster<input type="search" data-nightly-search autocomplete="off"></label><label>Register bowler<select name="profileId" required><option value="" selected disabled>Select bowler</option>'+options+'</select></label></div><fieldset data-nightly-entry-fields hidden disabled><p><strong>Handicap</strong> <span data-nightly-handicap></span></p><div class="form-grid">'+nightlyCounts()+'</div><p><strong>Maximum potential commitment</strong> <output data-nightly-estimate aria-live="polite"></output></p><div class="actions"><button type="submit">Review assisted registration & total</button><button type="button" class="secondary" data-nightly-doubles>Assign Doubles partners</button></div><section data-nightly-review aria-live="polite"></section></fieldset></form>':'<p class="hint">Add active bowlers to the permanent roster before assisting with signup.</p>'):'')
+        +'<h4>Bowler registrations</h4>'+(forms||'<p class="hint">No registrations yet.</p>')+plan+readiness
+        +((e.status==='open'||e.status==='closed')&&!e.handicapsLocked?'<div class="actions">'+
+          (e.registrationOpen&&(hdcp.count||scratch.count)?'<button type="button" data-nightly-generate="'+esc(e.id)+'">Generate brackets</button>':'')+
+          '<button type="button" class="secondary" data-nightly-apply="'+esc(e.id)+'">Review & sync all entries and Doubles</button></div>':'')
         +'</div>';
     }).join(''):'<p class="hint">No sessions available yet. Start and save a fresh scoreless session in the manager to activate digital sign-up automatically.</p>';
     localize();
+    return sessionEvents[0];
   }
   async function loadNightlyBowler(){
     if(admin||role!=='user')return;
@@ -436,6 +490,10 @@ $('addCompetitionShortcut').textContent =
         if(current?.id===competitionId&&select&&Array.from(select.options).some(option=>option.value===result.profile.id)){
           select.value=result.profile.id;
           select.dispatchEvent(new Event('change',{bubbles:true}));
+          if(form.id==='nightlyQuickAddBowlerForm'){
+            $('nightlyQuickAddBowlerPanel').open=false;
+            select.focus();
+          }
         }
       }
       const message='Added '+result.profile.name+(result.profile.membership_number?' · Player ID '+result.profile.membership_number:'')+
@@ -1098,6 +1156,8 @@ $('addCompetitionShortcut').textContent =
       }catch(error){notice('Pending edits are stored on this computer. '+error.message);show('managerApp');return;}
       show('managerApp');
       if(!recovered)notice('Editing ' + competition.name + '. Changes save to Neon.');
+      if(!recovered&&!initialState._sessionId&&!$('session-signup').classList.contains('active'))
+        document.querySelector('[data-tab="session-signup"]').click();
       if($('session-signup').classList.contains('active'))
         void loadNightlyManager().catch(fail);
       return;
@@ -1528,12 +1588,17 @@ $('addCompetitionShortcut').textContent =
     notice('Local session backup downloaded. Database archiving happens automatically when starting the next session.');
     return {saved:true,local:true};
   }
+  let nightlyArchiveDraft=null;
   let rollingOver=false;
-  async function startFresh({label='',date='',archiveLabel='',archiveDate=''}={}) {
+  function openNightlySetup({archiveLabel,archiveDate}){
+    nightlyArchiveDraft={competitionId:current?.id,archiveLabel,archiveDate};
+    document.querySelector('[data-tab="session-signup"]').click();
+  }
+  async function startFresh({label='',date='',archiveLabel='',archiveDate='',config=null}={}) {
     if(!admin||!current?.can_manage)throw new Error('Manager access required.');
     await flushSaves();
     const previous=window.BowlingApp.getState(),blank=window.BowlingApp.fresh();
-    blank.config={...previous.config};blank.language=previous.language;
+    blank.config={...previous.config,...config};blank.language=previous.language;
     blank._paymentScopeVersion=1; // New session, not retroactive to saved archives.
     blank._payoutRulesVersion=previous._payoutRulesVersion||'modern-v1';
     if(label){blank.sessionLabel=String(label).trim().slice(0,120);if(!blank.sessionLabel)throw new Error('Enter a valid session name.');}
@@ -1571,7 +1636,7 @@ $('addCompetitionShortcut').textContent =
       const next=window.BowlingApp.snapshot(blank);
       const saved=await api('/save?id='+encodeURIComponent(competitionId),'POST',{
         state:blank,results:next.publicData,personal:next.personal,
-        archiveLabel:oldArchiveLabel,archiveDate:oldArchiveDate,
+        archiveLabel:oldArchiveLabel,archiveDate:oldArchiveDate,openRegistration:config!==null,
         eventDate:new Date().toLocaleDateString('en-CA')
       });
       if(!saved?.saved||!saved.sessionId||saved.sessionId===previousId)
@@ -1610,7 +1675,7 @@ $('addCompetitionShortcut').textContent =
   }
   window.addEventListener('online',()=>{if(saveJob&&!saving)void drainSaves();});
   window.addEventListener('beforeunload',event=>{if(saving||saveJob||rollingOver){event.preventDefault();event.returnValue='';}});
-  window.MonsterPortal = {persist:queueSave,preserveBracketDraft,bracketsVerified,saveNow,setScoresLocked,saveSession,startFresh,flush:flushSaves,checkNightlyScoreReadiness,saveConfiguration,savePayment,profileForName};
+  window.MonsterPortal = {persist:queueSave,preserveBracketDraft,bracketsVerified,saveNow,setScoresLocked,saveSession,openNightlySetup,flush:flushSaves,checkNightlyScoreReadiness,saveConfiguration,savePayment,profileForName};
 
   async function boot() {
     if (!cfg.url || !cfg.apiUrl) {
@@ -1756,15 +1821,21 @@ $('addCompetitionShortcut').textContent =
       const button=$('nightlyCreateNextSession'),message=$('nightlyNewSessionStatus');
       button.disabled=true;message.textContent='Creating new session and opening registration…';
       try{
-        await startFresh({label,date});
-        if(current?.id){
-          await loadNightlyManager();
-          const newId=window.BowlingApp.getState()._sessionId;
-          const displayed=$('nightlyManagerEvents').textContent;
-          if(!newId||!displayed.includes(label))throw new Error('The new session was saved, but the signup screen did not confirm its activation. Refresh this competition before continuing.');
-        }
-        notice('New session created. Review and save the four buy-in costs before opening registration.');
-        message.textContent='Session '+label+' created. Registration is pending cost approval.';
+        const fields=event.target.elements;
+        const percentages=fields.namedItem('pairsPlacePercentages').value.split(',').map(value=>Number(value.trim()));
+        if(percentages.length>20||percentages.some(value=>!Number.isFinite(value)||value<=0||Math.abs(value*100-Math.round(value*100))>1e-6)||
+          percentages.reduce((sum,value)=>sum+Math.round(value*100),0)>10000)
+          throw new Error('Enter up to 20 positive Doubles percentages totaling no more than 100%.');
+        const keys=[...nightBuyIns.map(([,key])=>key),...nightBracketPrizes.map(([key])=>key)];
+        const config={...Object.fromEntries(keys.map(key=>[key,Number(fields.namedItem(key).value)])),
+          pairsPaidPlaces:percentages.length,pairsPlacePercentages:percentages};
+        const archive=nightlyArchiveDraft?.competitionId===current.id?nightlyArchiveDraft:{};
+        await startFresh({label,date,config,archiveLabel:archive.archiveLabel,archiveDate:archive.archiveDate});
+        nightlyArchiveDraft=null;
+        const signup=await loadNightlyManager();
+        if(!signup?.registrationOpen||signup.state_session_id!==window.BowlingApp.getState()._sessionId)
+          throw new Error('The new session was saved, but the signup screen did not confirm its activation. Refresh this competition before continuing.');
+        notice('Session is open for registration.');
       }finally{button.disabled=false;}
     })().catch(error=>{ $('nightlyNewSessionStatus').textContent=error.message||'Could not create session.';fail(error);}));
 
@@ -1874,6 +1945,14 @@ $('addCompetitionShortcut').textContent =
     })().catch(fail));
     const invalidateAssistedReview=event=>{
       const form=event.target.closest('[data-nightly-manual]');if(!form)return;
+      if(event.target.matches('[data-nightly-search]')){
+        const normalize=value=>value.trim().normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+        const query=normalize(event.target.value);
+        for(const option of form.elements.namedItem('profileId').options)
+          option.hidden=!!option.value&&!option.selected&&!normalize(option.text).includes(query);
+        return;
+      }
+      updateAssistedTotal(form);
       if(event.target.matches('[data-nightly-agree]')){
         const confirmButton=form.querySelector('[data-nightly-confirm]');
         if(confirmButton)confirmButton.disabled=!event.target.checked;
@@ -1899,7 +1978,21 @@ $('addCompetitionShortcut').textContent =
     $('nightlyManagerEvents').addEventListener('input',invalidateAssistedReview);
     $('nightlyManagerEvents').addEventListener('change',invalidateAssistedReview);
     $('nightlyManagerEvents').addEventListener('click',event=>void (async()=>{
-      const button=event.target.closest('[data-nightly-confirm],[data-nightly-edit],[data-nightly-apply],[data-nightly-reconcile-high],[data-nightly-edit-entry],[data-nightly-withdraw]');if(!button)return;
+      const button=event.target.closest('[data-nightly-confirm],[data-nightly-edit],[data-nightly-apply],[data-nightly-generate],[data-nightly-reconcile-high],[data-nightly-edit-entry],[data-nightly-withdraw],[data-nightly-add-bowler],[data-nightly-upload-roster],[data-nightly-doubles]');if(!button)return;
+      if(button.matches('[data-nightly-add-bowler]')){
+        $('nightlyQuickAddBowlerPanel').open=true;
+        $('nightlyQuickAddBowlerForm').elements.namedItem('firstName').focus();
+        return;
+      }
+      if(button.matches('[data-nightly-upload-roster]')){
+        rosterCompetition=current;
+        $('rosterUpload').click();
+        return;
+      }
+      if(button.matches('[data-nightly-doubles]')){
+        document.querySelector('[data-tab="pairs"]').click();
+        return;
+      }
       if(button.matches('[data-nightly-edit-entry],[data-nightly-withdraw]')){
         const registration=button.closest('[data-nightly-approve]');
         const {nightlyApprove:eventId,profileId}=registration.dataset;
@@ -1997,7 +2090,11 @@ $('addCompetitionShortcut').textContent =
         notice('Manager-assisted bowler registration saved; no payment was taken.');
         await loadNightlyManager();return;
       }
-      const competitionId=current?.id,eventId=button.dataset.nightlyApply;
+      const generate=button.hasAttribute('data-nightly-generate');
+      const competitionId=current?.id,eventId=generate?button.dataset.nightlyGenerate:button.dataset.nightlyApply;
+      const state=window.BowlingApp.getState();
+      if(generate&&state.generated&&!bracketsVerified(state))
+        throw new Error('An unsaved bracket draw is already on this device. Save or review it in Brackets first.');
       button.disabled=true;
       try{
         while(saving)await new Promise(resolve=>setTimeout(resolve,50));
@@ -2048,6 +2145,15 @@ $('addCompetitionShortcut').textContent =
           queueSave(merged);await flushSaves();
         }
         await openCompetition(competitionId);
+        if(generate){
+          document.querySelector('[data-tab="brackets"]').click();
+          $('generate').click();
+          if(!window.BowlingApp.getState().generated)
+            throw new Error('Registrations changed. Review the latest entries before generating brackets.');
+          await saveNow('brackets');
+          $('status').textContent='';
+          return;
+        }
         notice('Synchronized '+result.applied+' registrations and '+result.verifiedTeams+
           ' Doubles teams; updated '+result.updatedDoubles+' commitments and approved '+
           result.approvedHandicaps+' handicaps in Neon.');
@@ -2205,8 +2311,22 @@ $('addCompetitionShortcut').textContent =
         .catch(fail);
     });
     $('downloadRosterTemplate').addEventListener('click',()=>{if(!window.XLSX)return fail(new Error('Excel tools are still loading.'));const rows=[['Bowler First Name','Bowler Last Name','Handicap'],['Juan','Pérez',15]],sheet=XLSX.utils.aoa_to_sheet(rows),book=XLSX.utils.book_new();sheet['!cols']=[{wch:22},{wch:22},{wch:12}];XLSX.utils.book_append_sheet(book,sheet,'Roster');XLSX.writeFile(book,'BracketsByProDrillOS_Roster_Template.xlsx');});
-    $('rosterUpload').addEventListener('change',event=>void (async()=>{const file=event.target.files[0];if(!file||!rosterCompetition)return;const book=XLSX.read(await file.arrayBuffer(),{type:'array'}),raw=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{defval:''}),rows=raw.map(x=>({firstName:String(x['Bowler First Name']??'').trim(),lastName:String(x['Bowler Last Name']??'').trim(),handicap:x.Handicap??''}));pendingRosterPreview=await api('/roster/import-preview','POST',{competitionId:rosterCompetition.id,rows});const counts=pendingRosterPreview.preview.reduce((o,x)=>(o[x.status]=(o[x.status]||0)+1,o),{}),invalid=pendingRosterPreview.preview.filter(x=>x.status==='invalid');$('rosterImportPreview').innerHTML='<h3>Import preview</h3><p>'+Object.entries(counts).map(([k,v])=>esc(k)+': '+v).join(' · ')+'</p>'+(invalid.length?'<div class="notice"><strong>Fix these rows before importing:</strong><ul>'+invalid.map(x=>'<li>'+esc([x.firstName,x.lastName].filter(Boolean).join(' ')||'Blank row')+' — '+esc(x.reason)+'</li>').join('')+'</ul></div>':'<button id="applyRosterImport" type="button">Apply roster import</button>');event.target.dataset.fileName=file.name;})().catch(fail));
-    $('rosterImportPreview').addEventListener('click',event=>{if(event.target.id!=='applyRosterImport'||!pendingRosterPreview)return;void api('/roster/import','POST',{competitionId:rosterCompetition.id,fileName:$('rosterUpload').dataset.fileName,rows:pendingRosterPreview.preview}).then(()=>{pendingRosterPreview=null;$('rosterImportPreview').innerHTML='<p>Roster import saved.</p>';return openRosterManager(rosterCompetition.id);}).catch(fail);});
+    $('rosterUpload').addEventListener('change',event=>void (async()=>{const file=event.target.files[0];if(!file||!rosterCompetition)return;const competitionId=rosterCompetition.id,fromSignUp=$('session-signup').classList.contains('active')&&current?.id===competitionId&&!$('managerApp').classList.contains('hidden');const book=XLSX.read(await file.arrayBuffer(),{type:'array'}),raw=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{defval:''}),rows=raw.map(x=>({firstName:String(x['Bowler First Name']??'').trim(),lastName:String(x['Bowler Last Name']??'').trim(),handicap:x.Handicap??''}));const preview=await api('/roster/import-preview','POST',{competitionId,rows});if(rosterCompetition?.id!==competitionId||(fromSignUp&&current?.id!==competitionId))return;pendingRosterPreview={...preview,competitionId,fileName:file.name,fromSignUp};const counts=pendingRosterPreview.preview.reduce((o,x)=>(o[x.status]=(o[x.status]||0)+1,o),{}),invalid=pendingRosterPreview.preview.filter(x=>x.status==='invalid');const holder=$(fromSignUp?'nightlyRosterImportPreview':'rosterImportPreview');holder.innerHTML='<h3>Import preview</h3><p>'+Object.entries(counts).map(([k,v])=>esc(k)+': '+v).join(' · ')+'</p>'+(invalid.length?'<div class="notice"><strong>Fix these rows before importing:</strong><ul>'+invalid.map(x=>'<li>'+esc([x.firstName,x.lastName].filter(Boolean).join(' ')||'Blank row')+' — '+esc(x.reason)+'</li>').join('')+'</ul></div>':'<button id="applyRosterImport" type="button">Apply roster import</button>');event.target.value='';localize();})().catch(fail));
+    for(const holder of [$('rosterImportPreview'),$('nightlyRosterImportPreview')]){
+      holder.addEventListener('click',event=>void (async()=>{
+        if(event.target.id!=='applyRosterImport'||!pendingRosterPreview)return;
+        const {competitionId,fileName,preview,fromSignUp}=pendingRosterPreview;
+        if(fromSignUp?current?.id!==competitionId:rosterCompetition?.id!==competitionId)return;
+        event.target.disabled=true;
+        try{
+          await api('/roster/import','POST',{competitionId,fileName,rows:preview});
+          pendingRosterPreview=null;
+          holder.innerHTML='<p>Roster import saved.</p>';
+          if(fromSignUp)await loadNightlyManager();
+          else await openRosterManager(competitionId);
+        }finally{event.target.disabled=false;}
+      })().catch(fail));
+    }
     $('undoRosterImport').addEventListener('click',()=>{if(!rosterCompetition||!confirm('Undo the most recent roster import?'))return;void api('/roster/import-undo','POST',{competitionId:rosterCompetition.id}).then(()=>openRosterManager(rosterCompetition.id)).catch(fail);});
     $('name').addEventListener('change',()=>{const p=profileForName($('name').value);if(!p)return;$('membershipNumber').value=p.membership_number||'';$('bowlerEmail').value=p.email||'';$('handicap').value=p.handicap;});
     $('userAccessRows').addEventListener('change',event=>{
